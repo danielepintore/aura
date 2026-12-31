@@ -179,6 +179,10 @@ final class AppSettings {
     var downloadQuality: DownloadQuality = .high
     var offlineMode: Bool = false
     var betaFeaturesEnabled: Bool = false
+    /// Compact mini-player layout from 1.12. Opt-in because it is a beta presentation.
+    var compactMiniPlayer: Bool = false
+    var compactUntilScroll: Bool = false
+    var compactLarge: Bool = false
     var externalServiceURL: String = "127.0.0.1"
     var externalServicePort: Int = 5030
     var slskdUsername: String = "slskd"
@@ -281,6 +285,9 @@ final class AppSettings {
             downloadQuality = decoded.downloadQuality ?? .high
             offlineMode = decoded.offlineMode ?? false
             betaFeaturesEnabled = decoded.betaFeaturesEnabled ?? false
+            compactMiniPlayer = decoded.compactMiniPlayer ?? false
+            compactUntilScroll = decoded.compactUntilScroll ?? false
+            compactLarge = decoded.compactLarge ?? false
             externalServiceURL = decoded.externalServiceURL ?? "127.0.0.1"
             externalServicePort = decoded.externalServicePort ?? 5030
             slskdUsername = decoded.slskdUsername ?? "slskd"
@@ -357,6 +364,9 @@ final class AppSettings {
             scrobbleThreshold: scrobbleThreshold, replayGain: replayGain,
             downloadQuality: downloadQuality, offlineMode: offlineMode,
             betaFeaturesEnabled: betaFeaturesEnabled,
+            compactMiniPlayer: compactMiniPlayer,
+            compactUntilScroll: compactUntilScroll,
+            compactLarge: compactLarge,
             externalServiceURL: externalServiceURL,
             externalServicePort: externalServicePort,
             slskdUsername: slskdUsername,
@@ -448,6 +458,9 @@ struct SettingsData: Codable {
     var downloadQuality: DownloadQuality?
     var offlineMode: Bool?
     var betaFeaturesEnabled: Bool?
+    var compactMiniPlayer: Bool?
+    var compactUntilScroll: Bool?
+    var compactLarge: Bool?
     var externalServiceURL: String?
     var externalServicePort: Int?
     var slskdUsername: String?

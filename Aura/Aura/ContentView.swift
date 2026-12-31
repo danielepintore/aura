@@ -55,6 +55,13 @@ struct ContentView: View {
     /// value read once then kept the phone's gap until something else redrew the bars.
     @State private var tabBarBeside = false
 
+    private var compactMiniPlayerEnabled: Bool {
+        if #available(iOS 26.1, *) {
+            return appSettings.compactMiniPlayer && !BottomChrome.isPad
+        }
+        return false
+    }
+
     /// A tap on the tab already open sets it again: on Search that empties the field, as
     /// the other tabs go back to their first page.
     private var tabSelection: Binding<Int> {
@@ -76,6 +83,7 @@ struct ContentView: View {
                 }
             }
             .tint(appSettings.activeTheme.accentColor)
+            .compactMiniPlayer((audioPlayer.hasQueue || RemoteLink.shared.connected != nil) && compactMiniPlayerEnabled)
             // Eased, with a little give, so lists ride up and down with the cards instead of jumping.
             .onChange(of: fetchCardInset, initial: true) { _, inset in
                 withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { BottomChrome.shared.cardInset = inset }
@@ -107,10 +115,12 @@ struct ContentView: View {
                     .animation(.smooth(duration: 0.35), value: RemoteLink.shared.playingElsewhere?.playing)
 
                 // Above the fetch card, which a stack otherwise draws on top while it leaves.
-                if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
+                if !compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
                     MiniPlayerView()
                         .padding(.bottom, tabBarGap)
                         .zIndex(1)
+                } else if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                    Color.clear.frame(height: appSettings.compactUntilScroll ? 68 : 48)
                 }
             }
             // The keyboard doesn't carry them up over what's being typed for: they stay put
@@ -212,12 +222,15 @@ struct ContentView: View {
                 }
             }
             .tint(appSettings.activeTheme.accentColor)
+            .compactMiniPlayer((audioPlayer.hasQueue || RemoteLink.shared.connected != nil) && compactMiniPlayerEnabled)
 
             VStack(spacing: 0) {
                 Spacer()
-                if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
+                if !compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
                     MiniPlayerView()
                         .padding(.bottom, tabBarGap)
+                } else if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                    Color.clear.frame(height: appSettings.compactUntilScroll ? 68 : 48)
                 }
             }
             .ignoresSafeArea(.keyboard)
