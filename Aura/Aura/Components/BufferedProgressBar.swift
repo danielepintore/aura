@@ -20,7 +20,7 @@ struct BufferedProgressBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var hasKeyboardFocus: Bool
     @GestureState private var gestureIsActive = false
-    @GestureState private var pressGestureIsActive = false
+    @State private var isPressing = false
     @State private var isScrubbing = false
     @State private var isHovered = false
     @State private var scrubTime: TimeInterval = 0
@@ -47,8 +47,8 @@ struct BufferedProgressBar: View {
         isScrubbing ? scrubTime : safeCurrentTime
     }
 
-    /// A zero-duration press gesture expands the bar at touch-down, before dragging begins.
-    private var isExpanded: Bool { pressGestureIsActive || isHovered }
+    /// Explicit press state expands immediately, before horizontal movement changes the seek.
+    private var isExpanded: Bool { isPressing || isHovered }
 
     private var restingTrackHeight: CGFloat {
         #if os(macOS)
@@ -97,10 +97,12 @@ struct BufferedProgressBar: View {
                     DragGesture(minimumDistance: 0)
                         .updating($gestureIsActive) { _, active, _ in active = true }
                         .onChanged { value in
+                            isPressing = true
                             guard safeDuration > 0, width > 0 else { return }
                             updateScrub(value, width: width)
                         }
                         .onEnded { value in
+                            isPressing = false
                             guard safeDuration > 0, width > 0 else {
                                 endScrub()
                                 return
@@ -118,7 +120,8 @@ struct BufferedProgressBar: View {
                 )
                 .simultaneousGesture(
                     LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
-                        .updating($pressGestureIsActive) { pressing, active, _ in active = pressing }
+                        .onChanged { _ in isPressing = true }
+                        .onEnded { _ in isPressing = false }
                 )
                 #if os(macOS)
                 .onHover { isHovered = $0 }
@@ -149,7 +152,6 @@ struct BufferedProgressBar: View {
             }
             .frame(height: hitAreaHeight)
             .contentShape(Rectangle())
-            .disabled(safeDuration <= 0)
 
             HStack(spacing: 0) {
                 Text(elapsedLabel)
@@ -182,7 +184,9 @@ struct BufferedProgressBar: View {
             .padding(.top, 2)
         }
         .onChange(of: gestureIsActive) { wasActive, isActive in
-            guard wasActive, !isActive, isScrubbing else { return }
+            guard wasActive, !isActive else { return }
+            isPressing = false
+            guard isScrubbing else { return }
             // Gesture cancellation still commits the last displayed position and restores the
             // resting presentation instead of leaving the control stuck in scrub mode.
             if scrubDidMove { onSeek(clamp(scrubTime)) }
