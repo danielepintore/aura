@@ -46,7 +46,8 @@ struct BufferedProgressBar: View {
         isScrubbing ? scrubTime : safeCurrentTime
     }
 
-    private var isExpanded: Bool { isScrubbing || isHovered }
+    /// Gesture state begins at pointer-down, before any horizontal movement changes the seek.
+    private var isExpanded: Bool { gestureIsActive || isHovered }
 
     private var restingTrackHeight: CGFloat {
         #if os(macOS)
@@ -63,31 +64,37 @@ struct BufferedProgressBar: View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 let width = geo.size.width
-                let trackHeight = isExpanded ? expandedTrackHeight : restingTrackHeight
+                let verticalScale = isExpanded ? 1 : restingTrackHeight / expandedTrackHeight
                 let fillWidth = safeDuration > 0 && width > 0
                     ? width * min(max(displayTime / safeDuration, 0), 1)
                     : 0
 
-                ZStack {
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(.white.opacity(isExpanded ? 0.26 : 0.20))
-                            .frame(height: trackHeight)
-                            .overlay {
-                                if loading && !isScrubbing {
-                                    Capsule()
-                                        .fill(accentColor.opacity(0.35))
-                                        .shimmering()
-                                }
+                ZStack(alignment: .leading) {
+                    Capsule()
+                        .fill(.white.opacity(0.20))
+                        .frame(height: expandedTrackHeight)
+                        .overlay {
+                            if loading && !isScrubbing {
+                                Capsule()
+                                    .fill(accentColor.opacity(0.35))
+                                    .shimmering()
                             }
+                        }
+                        // Keep the frame geometry out of the expansion animation. Only the
+                        // scale transform animates, so rapid progress changes never interpolate
+                        // the fill width as a side effect of pressing the bar.
+                        .transaction { $0.animation = nil }
+                        .scaleEffect(y: verticalScale, anchor: .center)
+                        .opacity(isExpanded ? 1.3 : 1)
+                        .animation(animation, value: isExpanded)
 
-                        Capsule()
-                            .fill(accentColor.opacity(isExpanded ? 1 : 0.86))
-                            .frame(width: fillWidth > 0 ? max(fillWidth, trackHeight) : 0,
-                                   height: trackHeight)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .animation(animation, value: isExpanded)
+                    Capsule()
+                        .fill(accentColor)
+                        .frame(width: fillWidth, height: expandedTrackHeight)
+                        .transaction { $0.animation = nil }
+                        .scaleEffect(y: verticalScale, anchor: .center)
+                        .opacity(isExpanded ? 1 : 0.86)
+                        .animation(animation, value: isExpanded)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -185,7 +192,7 @@ struct BufferedProgressBar: View {
     }
 
     private var animation: Animation {
-        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.78)
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.86)
     }
 
     private func updateScrub(_ value: DragGesture.Value, width: CGFloat) {
@@ -218,9 +225,9 @@ struct BufferedProgressBar: View {
 
     private func fineScrubMultiplier(for verticalDistance: CGFloat) -> Double {
         switch verticalDistance {
-        case ..<40: 1
-        case ..<90: 0.5
-        case ..<150: 0.25
+        case ..<60: 1
+        case ..<130: 0.5
+        case ..<220: 0.25
         default: 0.1
         }
     }
