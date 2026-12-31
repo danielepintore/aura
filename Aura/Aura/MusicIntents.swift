@@ -1,5 +1,4 @@
 import AppIntents
-import Security
 
 // Live Activities are the phone's; the Mac gets the Shortcuts below.
 #if os(iOS)
@@ -77,22 +76,23 @@ enum SiriEntitlement {
     }
 
     private static func decodeProvisioningProfile(_ data: Data) -> [String: Any]? {
-        var decoder: CMSDecoder?
-        guard CMSDecoderCreate(&decoder) == errSecSuccess, let decoder else { return nil }
+        // iOS doesn't expose CMSDecoder in its public SDK. The provisioning profile's CMS
+        // envelope carries the XML plist as a contiguous payload, so extract that plist
+        // directly rather than calling an unavailable Security API.
+        let plistMarker = Data("<plist".utf8)
+        let plistEndMarker = Data("</plist>".utf8)
+        let fullRange = data.startIndex..<data.endIndex
+        guard let plistStart = data.range(of: plistMarker, options: [], in: fullRange)?.lowerBound,
+              let plistEnd = data.range(of: plistEndMarker, options: [], in: plistStart..<data.endIndex)?.upperBound
+        else { return nil }
 
-        let updateStatus = data.withUnsafeBytes { bytes in
-            guard let baseAddress = bytes.baseAddress else { return errSecParam }
-            return CMSDecoderUpdateMessage(decoder, baseAddress, bytes.count)
-        }
-        guard updateStatus == errSecSuccess,
-              CMSDecoderFinalizeMessage(decoder) == errSecSuccess else { return nil }
-
-        var content: CFData?
-        guard CMSDecoderCopyContent(decoder, &content) == errSecSuccess,
-              let content,
-              let profile = try? PropertyListSerialization.propertyList(
-                from: content as Data, options: [], format: nil) as? [String: Any] else { return nil }
-        return profile
+        let xmlMarker = Data("<?xml".utf8)
+        let start = data.range(of: xmlMarker, options: [], in: data.startIndex..<plistStart)?.lowerBound ?? plistStart
+        let plistData = data.subdata(in: start..<plistEnd)
+        guard let value = try? PropertyListSerialization.propertyList(
+            from: plistData, options: [], format: nil),
+              let plist = value as? [String: Any] else { return nil }
+        return plist
     }
     #endif
 }
