@@ -31,7 +31,8 @@ class AppDelegate: NSObject, UIApplicationDelegate {
     /// "Joue du Kygo sur Aura". Asking for music by name is SiriKit's, not App Shortcuts':
     /// a shortcut phrase only matches values listed in advance, and nobody lists a library.
     func application(_ application: UIApplication, handlerFor intent: INIntent) -> Any? {
-        intent is INPlayMediaIntent || intent is INUpdateMediaAffinityIntent ? SpokenRequestHandler() : nil
+        guard SiriEntitlement.isAvailable else { return nil }
+        return intent is INPlayMediaIntent || intent is INUpdateMediaAffinityIntent ? SpokenRequestHandler() : nil
     }
 
     func application(_ application: UIApplication,
@@ -148,8 +149,12 @@ struct AuraApp: App {
                 // the system in advance, so the vocabulary has to be refreshed whenever the
                 // library might have changed — a playlist made on the web will not be
                 // sayable until this runs.
-                AuraAppShortcuts.updateAppShortcutParameters()
-                SpokenRequestHandler.prepare()
+                if SiriEntitlement.isAvailable {
+                    AuraAppShortcuts.updateAppShortcutParameters()
+                    SpokenRequestHandler.prepare()
+                } else {
+                    AppLogger.shared.log("🗣 Siri integration disabled: the signing profile has no Siri entitlement")
+                }
                 // Wordmark finishes its entrance at ~1.5s (0.3s delay + 1.2s ease); hold a
                 // beat past that, then fade. 2.5s felt draggy.
                 try? await Task.sleep(for: .seconds(1.8))
@@ -394,6 +399,7 @@ final class SpokenRequestHandler: NSObject, INPlayMediaIntentHandling, INUpdateM
     /// Asks once for Siri, then tells it what it cannot guess: the names in this library,
     /// which it would otherwise mishear, and what gets played here, which it then offers.
     static func prepare() {
+        guard SiriEntitlement.isAvailable else { return }
         AudioPlayer.shared.sourceStarted = donate
         INPreferences.requestSiriAuthorization { status in
             guard status == .authorized else { return }
