@@ -753,7 +753,9 @@ enum TabItem: String, Codable, Identifiable, CaseIterable {
     /// On an iPad, Search leaves the row of named tabs for the magnifier at its end.
     #if os(iOS)
     var role: TabRole? {
-        self == .search && UIDevice.current.userInterfaceIdiom == .pad ? .search : nil
+        self == .search && (UIDevice.current.userInterfaceIdiom == .pad || AppSettings.shared.compactMiniPlayer)
+            ? .search
+            : nil
     }
     #endif
 
