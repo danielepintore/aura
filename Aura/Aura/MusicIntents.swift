@@ -1,4 +1,5 @@
 import AppIntents
+import Security
 
 // Live Activities are the phone's; the Mac gets the Shortcuts below.
 #if os(iOS)
@@ -51,6 +52,50 @@ struct PreviousTrackIntent: LiveActivityIntent {
 // hands-free: "Hey Siri, pause Aura", "next track in Aura", "shuffle Aura".
 // Kept out of the widget target, which uses the LiveActivityIntents above.
 #if !WIDGET_EXTENSION
+
+/// Free Personal Team provisioning profiles cannot carry Siri's entitlement. Read the
+/// installed provisioning profile instead of asking INPreferences: that API throws an
+/// Objective-C exception when Siri is not entitled, which Swift cannot catch.
+enum SiriEntitlement {
+    static let isAvailable: Bool = {
+        #if os(iOS) && !APPSTORE_BUILD
+        return profileGrantsSiri
+        #else
+        // The App Store build is signed by Apple with the Siri entitlement. macOS does not
+        // use the iOS provisioning profile that sideloaded iOS builds carry.
+        return true
+        #endif
+    }()
+
+    #if os(iOS) && !APPSTORE_BUILD
+    private static var profileGrantsSiri: Bool {
+        guard let profileURL = Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision"),
+              let profileData = try? Data(contentsOf: profileURL),
+              let profile = decodeProvisioningProfile(profileData),
+              let entitlements = profile["Entitlements"] as? [String: Any] else { return false }
+        return entitlements["com.apple.developer.siri"] as? Bool == true
+    }
+
+    private static func decodeProvisioningProfile(_ data: Data) -> [String: Any]? {
+        var decoder: CMSDecoder?
+        guard CMSDecoderCreate(&decoder) == errSecSuccess, let decoder else { return nil }
+
+        let updateStatus = data.withUnsafeBytes { bytes in
+            guard let baseAddress = bytes.baseAddress else { return errSecParam }
+            return CMSDecoderUpdateMessage(decoder, baseAddress, bytes.count)
+        }
+        guard updateStatus == errSecSuccess,
+              CMSDecoderFinalizeMessage(decoder) == errSecSuccess else { return nil }
+
+        var content: CFData?
+        guard CMSDecoderCopyContent(decoder, &content) == errSecSuccess,
+              let content,
+              let profile = try? PropertyListSerialization.propertyList(
+                from: content as Data, options: [], format: nil) as? [String: Any] else { return nil }
+        return profile
+    }
+    #endif
+}
 
 // Every playback intent below conforms to `AudioPlaybackIntent` rather than plain
 // `AppIntent`.
