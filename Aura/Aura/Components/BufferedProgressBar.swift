@@ -20,6 +20,7 @@ struct BufferedProgressBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var hasKeyboardFocus: Bool
     @GestureState private var gestureIsActive = false
+    @GestureState private var pressGestureIsActive = false
     @State private var isScrubbing = false
     @State private var isHovered = false
     @State private var scrubTime: TimeInterval = 0
@@ -46,8 +47,8 @@ struct BufferedProgressBar: View {
         isScrubbing ? scrubTime : safeCurrentTime
     }
 
-    /// Gesture state begins at pointer-down, before any horizontal movement changes the seek.
-    private var isExpanded: Bool { gestureIsActive || isHovered }
+    /// A zero-duration press gesture expands the bar at touch-down, before dragging begins.
+    private var isExpanded: Bool { pressGestureIsActive || isHovered }
 
     private var restingTrackHeight: CGFloat {
         #if os(macOS)
@@ -64,15 +65,15 @@ struct BufferedProgressBar: View {
         VStack(spacing: 0) {
             GeometryReader { geo in
                 let width = geo.size.width
-                let verticalScale = isExpanded ? 1 : restingTrackHeight / expandedTrackHeight
+                let trackHeight = isExpanded ? expandedTrackHeight : restingTrackHeight
                 let fillWidth = safeDuration > 0 && width > 0
                     ? width * min(max(displayTime / safeDuration, 0), 1)
                     : 0
 
                 ZStack(alignment: .leading) {
                     Capsule()
-                        .fill(.white.opacity(0.20))
-                        .frame(height: expandedTrackHeight)
+                        .fill(.white.opacity(isExpanded ? 0.26 : 0.20))
+                        .frame(height: trackHeight)
                         .overlay {
                             if loading && !isScrubbing {
                                 Capsule()
@@ -80,21 +81,15 @@ struct BufferedProgressBar: View {
                                     .shimmering()
                             }
                         }
-                        // Keep the frame geometry out of the expansion animation. Only the
-                        // scale transform animates, so rapid progress changes never interpolate
-                        // the fill width as a side effect of pressing the bar.
-                        .transaction { $0.animation = nil }
-                        .scaleEffect(y: verticalScale, anchor: .center)
-                        .opacity(isExpanded ? 1.3 : 1)
                         .animation(animation, value: isExpanded)
 
                     Capsule()
-                        .fill(accentColor)
-                        .frame(width: fillWidth, height: expandedTrackHeight)
-                        .transaction { $0.animation = nil }
-                        .scaleEffect(y: verticalScale, anchor: .center)
-                        .opacity(isExpanded ? 1 : 0.86)
+                        .fill(accentColor.opacity(isExpanded ? 1 : 0.86))
+                        .frame(height: trackHeight)
                         .animation(animation, value: isExpanded)
+                        // The changing fill width is outside the expansion animation, so fast
+                        // scrub updates stay immediate while the capsule height springs.
+                        .frame(width: fillWidth, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
@@ -120,6 +115,10 @@ struct BufferedProgressBar: View {
                             }
                             endScrub()
                         }
+                )
+                .simultaneousGesture(
+                    LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
+                        .updating($pressGestureIsActive) { pressing, active, _ in active = pressing }
                 )
                 #if os(macOS)
                 .onHover { isHovered = $0 }
