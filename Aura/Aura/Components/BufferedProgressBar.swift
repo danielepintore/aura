@@ -3,89 +3,250 @@ import SwiftUI
 // MARK: - Buffered Progress Bar
 
 struct BufferedProgressBar: View {
-    let progress: Double
-    let buffer: Double
+    let currentTime: TimeInterval
+    let duration: TimeInterval
     var accentColor: Color = .white
-    let onSeek: (Double) -> Void
+    let onSeek: (TimeInterval) -> Void
+    /// Optional format badge centred between the elapsed and remaining times.
+    var badge: String? = nil
+    var onBadgeTap: (() -> Void)? = nil
+    var onScrubStart: (() -> Void)? = nil
+    var onScrubEnd: (() -> Void)? = nil
+    var enableFineScrubbing = true
+    var allowClickToSeek = false
     /// While true (track loading, not started), the track pulses like a skeleton.
-    var loading: Bool = false
+    var loading = false
 
-    @State private var isDragging = false
-    @State private var dragValue: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @FocusState private var hasKeyboardFocus: Bool
+    @GestureState private var gestureIsActive = false
+    @State private var isScrubbing = false
+    @State private var isHovered = false
+    @State private var scrubTime: TimeInterval = 0
+    @State private var scrubDidMove = false
+    @State private var anchorX: CGFloat = 0
+    @State private var anchorTime: TimeInterval = 0
+    @State private var speedMultiplier: Double = 1
 
-    private let barHeight: CGFloat = 7
-    private let thumbSize: CGFloat = 22
-    private let thumbSizeDragging: CGFloat = 32
-    var displayProgress: Double { isDragging ? dragValue : progress }
+    private let hitAreaHeight: CGFloat = 44
+    private let touchTrackHeight: CGFloat = 7
+    private let desktopTrackHeight: CGFloat = 4
+    private let expandedTrackHeight: CGFloat = 13
 
-    var body: some View {
-        GeometryReader { geo in
-            let w = geo.size.width
-            let currentThumb = isDragging ? thumbSizeDragging : thumbSize
-            ZStack(alignment: .leading) {
-                // Track background — a neutral light grey (matches the other translucent
-                // UI elements), not the near-black glass it used to be.
-                Capsule()
-                    .fill(.white.opacity(0.22))
-                    .frame(height: barHeight)
-                    .overlay {
-                        if loading && !isDragging {
-                            Capsule()
-                                .fill(accentColor.opacity(0.35))
-                                .frame(height: barHeight)
-                                .shimmering()
-                        }
-                    }
-                // Buffer indicator — brighter than the track so it stays readable
-                Capsule()
-                    .fill(.white.opacity(0.38))
-                    .frame(width: max(0, w * min(buffer, 1.0)), height: barHeight)
-                    .animation(.linear(duration: 0.3), value: buffer)
-                // Progress fill
-                Capsule()
-                    .fill(accentColor)
-                    .frame(width: fillWidth(in: w), height: barHeight)
-                // Thumb — Liquid Glass. Hidden at rest; only appears while the user is
-                // actively scrubbing, so the bar reads as a clean line the rest of the time.
-                Circle()
-                    .fill(.clear)
-                    .frame(width: currentThumb, height: currentThumb)
-                    .glassEffect(.regular, in: .circle)
-                    .shadow(color: .black.opacity(0.15), radius: 4, y: 2)
-                    .overlay(
-                        Circle().fill(accentColor.opacity(0.6))
-                            .frame(width: currentThumb * 0.4, height: currentThumb * 0.4)
-                    )
-                    .offset(x: max(0, w * min(displayProgress, 1.0) - currentThumb / 2))
-                    .opacity(isDragging ? 1 : 0)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isDragging)
-            }
-            .frame(height: max(barHeight, thumbSizeDragging))
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        isDragging = true
-                        dragValue = max(0, min(1, value.location.x / w))
-                    }
-                    .onEnded { value in
-                        let final = max(0, min(1, value.location.x / w))
-                        onSeek(final)
-                        isDragging = false
-                    }
-            )
-        }
-        .frame(height: thumbSizeDragging)
+    private var safeDuration: TimeInterval {
+        duration.isFinite && duration > 0 ? duration : 0
     }
 
-    /// Width of the progress fill, never narrower than the bar is tall.
-    ///
-    /// A Capsule rounds by half its smallest side, so below that the rounding falls under a
-    /// pixel and the fill reads as a square nub for the first seconds of a track — only
-    /// looking properly capped once it grows past its own height.
-    private func fillWidth(in w: CGFloat) -> CGFloat {
-        let raw = w * min(max(displayProgress, 0), 1)
-        guard raw > 0 else { return 0 }
-        return max(raw, barHeight)
+    private var safeCurrentTime: TimeInterval {
+        guard currentTime.isFinite else { return 0 }
+        return min(max(currentTime, 0), safeDuration)
+    }
+
+    private var displayTime: TimeInterval {
+        isScrubbing ? scrubTime : safeCurrentTime
+    }
+
+    private var isExpanded: Bool { isScrubbing || isHovered }
+
+    private var restingTrackHeight: CGFloat {
+        #if os(macOS)
+        desktopTrackHeight
+        #else
+        touchTrackHeight
+        #endif
+    }
+
+    private var elapsedLabel: String { formatTime(displayTime) }
+    private var remainingLabel: String { "-\(formatTime(max(0, safeDuration - displayTime)))" }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            GeometryReader { geo in
+                let width = geo.size.width
+                let trackHeight = isExpanded ? expandedTrackHeight : restingTrackHeight
+                let fillWidth = safeDuration > 0 && width > 0
+                    ? width * min(max(displayTime / safeDuration, 0), 1)
+                    : 0
+
+                ZStack {
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(.white.opacity(isExpanded ? 0.26 : 0.20))
+                            .frame(height: trackHeight)
+                            .overlay {
+                                if loading && !isScrubbing {
+                                    Capsule()
+                                        .fill(accentColor.opacity(0.35))
+                                        .shimmering()
+                                }
+                            }
+
+                        Capsule()
+                            .fill(accentColor.opacity(isExpanded ? 1 : 0.86))
+                            .frame(width: fillWidth > 0 ? max(fillWidth, trackHeight) : 0,
+                                   height: trackHeight)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .animation(animation, value: isExpanded)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
+                .highPriorityGesture(
+                    DragGesture(minimumDistance: 0)
+                        .updating($gestureIsActive) { _, active, _ in active = true }
+                        .onChanged { value in
+                            guard safeDuration > 0, width > 0 else { return }
+                            updateScrub(value, width: width)
+                        }
+                        .onEnded { value in
+                            guard safeDuration > 0, width > 0 else {
+                                endScrub()
+                                return
+                            }
+
+                            let isClick = abs(value.translation.width) < 3 && abs(value.translation.height) < 3
+                            if allowClickToSeek && isClick {
+                                scrubTime = clamp(safeDuration * value.startLocation.x / width)
+                                onSeek(scrubTime)
+                            } else if scrubDidMove {
+                                onSeek(clamp(scrubTime))
+                            }
+                            endScrub()
+                        }
+                )
+                #if os(macOS)
+                .onHover { isHovered = $0 }
+                #endif
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Playback position")
+                .accessibilityValue("\(elapsedLabel), \(remainingLabel) remaining")
+                .accessibilityAddTraits(.isAdjustable)
+                .accessibilityAdjustableAction { direction in
+                    let step: TimeInterval = 5
+                    switch direction {
+                    case .increment: onSeek(clamp(displayTime + step))
+                    case .decrement: onSeek(clamp(displayTime - step))
+                    @unknown default: break
+                    }
+                }
+                .focusable(safeDuration > 0)
+                .focused($hasKeyboardFocus)
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
+                    guard safeDuration > 0 else { return .ignored }
+                    let step: TimeInterval = press.modifiers.contains(.shift) ? 15 : 5
+                    switch press.key {
+                    case .leftArrow: onSeek(clamp(displayTime - step))
+                    case .rightArrow: onSeek(clamp(displayTime + step))
+                    default: return .ignored
+                    }
+                    return .handled
+                }
+            }
+            .frame(height: hitAreaHeight)
+            .contentShape(Rectangle())
+            .disabled(safeDuration <= 0)
+
+            HStack(spacing: 0) {
+                Text(elapsedLabel)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(remainingLabel)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.5))
+            .overlay {
+                if let badge, !badge.isEmpty {
+                    if let onBadgeTap {
+                        Button(action: onBadgeTap) {
+                            Text(badge)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.white.opacity(0.72))
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 3)
+                                .background(.white.opacity(0.10), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    } else {
+                        Text(badge)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.55))
+                    }
+                }
+            }
+            .padding(.top, 2)
+        }
+        .onChange(of: gestureIsActive) { wasActive, isActive in
+            guard wasActive, !isActive, isScrubbing else { return }
+            // Gesture cancellation still commits the last displayed position and restores the
+            // resting presentation instead of leaving the control stuck in scrub mode.
+            if scrubDidMove { onSeek(clamp(scrubTime)) }
+            endScrub()
+        }
+    }
+
+    private var animation: Animation {
+        reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.24, dampingFraction: 0.78)
+    }
+
+    private func updateScrub(_ value: DragGesture.Value, width: CGFloat) {
+        let currentX = value.startLocation.x + value.translation.width
+
+        if !isScrubbing {
+            isScrubbing = true
+            scrubTime = safeCurrentTime
+            anchorX = value.startLocation.x
+            anchorTime = safeCurrentTime
+            speedMultiplier = 1
+            scrubDidMove = false
+            onScrubStart?()
+        }
+
+        if abs(value.translation.width) > 0.5 { scrubDidMove = true }
+        let multiplier = enableFineScrubbing ? fineScrubMultiplier(for: abs(value.translation.height)) : 1
+        if multiplier != speedMultiplier {
+            // Re-anchor at the exact displayed position when a speed tier changes, so crossing
+            // a threshold never causes the playhead to jump.
+            anchorX = currentX
+            anchorTime = scrubTime
+            speedMultiplier = multiplier
+        }
+
+        let deltaX = currentX - anchorX
+        let deltaTime = (Double(deltaX / width) * safeDuration) * speedMultiplier
+        scrubTime = clamp(anchorTime + deltaTime)
+    }
+
+    private func fineScrubMultiplier(for verticalDistance: CGFloat) -> Double {
+        switch verticalDistance {
+        case ..<40: 1
+        case ..<90: 0.5
+        case ..<150: 0.25
+        default: 0.1
+        }
+    }
+
+    private func endScrub() {
+        guard isScrubbing else { return }
+        isScrubbing = false
+        scrubDidMove = false
+        speedMultiplier = 1
+        onScrubEnd?()
+    }
+
+    private func clamp(_ time: TimeInterval) -> TimeInterval {
+        guard time.isFinite else { return 0 }
+        return min(max(time, 0), safeDuration)
+    }
+
+    private func formatTime(_ time: TimeInterval) -> String {
+        guard time.isFinite, safeDuration > 0 else {
+            return safeDuration >= 3600 ? "0:00:00" : "0:00"
+        }
+        let total = Int(max(0, time))
+        if safeDuration >= 3600 {
+            return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
+        }
+        return String(format: "%d:%02d", total / 60, total % 60)
     }
 }

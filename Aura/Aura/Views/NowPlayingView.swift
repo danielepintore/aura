@@ -1485,20 +1485,12 @@ struct NowPlayingView: View {
     private var progressAndControls: some View {
         VStack(spacing: 8) {
             BufferedProgressBar(
-                progress: player.progress,
-                buffer: player.bufferProgress,
+                currentTime: player.currentTime,
+                duration: player.duration,
                 accentColor: .white,
-                onSeek: { player.seek(to: $0 * player.duration) },
+                onSeek: { player.seek(to: $0) },
                 loading: player.isBuffering
             )
-
-            HStack {
-                Text(formatTime(player.currentTime))
-                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
-                Spacer()
-                Text("-\(formatTime(max(0, player.duration - player.currentTime)))")
-                    .font(.caption2).foregroundStyle(.white.opacity(0.5))
-            }
 
             HStack(spacing: 36) {
                 Button { player.toggleShuffle() } label: {
