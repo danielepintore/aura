@@ -120,7 +120,6 @@ struct BufferedProgressBar: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Playback position")
                 .accessibilityValue("\(elapsedLabel), \(remainingLabel) remaining")
-                .accessibilityAddTraits(.isAdjustable)
                 .accessibilityAdjustableAction { direction in
                     let step: TimeInterval = 5
                     switch direction {
