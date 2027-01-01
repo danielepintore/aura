@@ -97,12 +97,14 @@ struct BufferedProgressBar: View {
                     DragGesture(minimumDistance: 0)
                         .updating($gestureIsActive) { _, active, _ in active = true }
                         .onChanged { value in
-                            isPressing = true
+                            if !isPressing {
+                                withAnimation(animation) { isPressing = true }
+                            }
                             guard safeDuration > 0, width > 0 else { return }
                             updateScrub(value, width: width)
                         }
                         .onEnded { value in
-                            isPressing = false
+                            withAnimation(animation) { isPressing = false }
                             guard safeDuration > 0, width > 0 else {
                                 endScrub()
                                 return
@@ -117,11 +119,6 @@ struct BufferedProgressBar: View {
                             }
                             endScrub()
                         }
-                )
-                .simultaneousGesture(
-                    LongPressGesture(minimumDuration: 0, maximumDistance: .infinity)
-                        .onChanged { _ in isPressing = true }
-                        .onEnded { _ in isPressing = false }
                 )
                 #if os(macOS)
                 .onHover { isHovered = $0 }
@@ -185,7 +182,7 @@ struct BufferedProgressBar: View {
         }
         .onChange(of: gestureIsActive) { wasActive, isActive in
             guard wasActive, !isActive else { return }
-            isPressing = false
+            withAnimation(animation) { isPressing = false }
             guard isScrubbing else { return }
             // Gesture cancellation still commits the last displayed position and restores the
             // resting presentation instead of leaving the control stuck in scrub mode.
