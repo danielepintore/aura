@@ -47,8 +47,9 @@ struct BufferedProgressBar: View {
         isScrubbing ? scrubTime : safeCurrentTime
     }
 
-    /// Explicit press state expands immediately, before horizontal movement changes the seek.
-    private var isExpanded: Bool { isPressing || isHovered }
+    /// Expand as soon as the gesture is active, before horizontal movement changes the seek.
+    /// Gesture state also guarantees the resting height is restored when touch ends or cancels.
+    private var isExpanded: Bool { gestureIsActive || isPressing || isHovered }
 
     private var restingTrackHeight: CGFloat {
         #if os(macOS)
