@@ -221,7 +221,11 @@ struct BufferedProgressBar: View {
     }
 
     private var animation: Animation {
+        #if os(iOS)
+        reduceMotion ? AppMotion.content : AppMotion.state
+        #else
         reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.32, dampingFraction: 0.86)
+        #endif
     }
 
     private func updateScrub(_ value: DragGesture.Value, width: CGFloat) {

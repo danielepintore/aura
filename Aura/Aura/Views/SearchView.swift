@@ -70,11 +70,15 @@ extension View {
     /// Registers the navigation destinations every search host needs.
     func searchDestinations() -> some View {
         self
-            .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id) }
+            .artworkDestinations()
+            .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id, preview: $0) }
             .navigationDestination(for: Artist.self) { ArtistDetailView(artistId: $0.id, artistName: $0.name, coverArt: $0.coverArt) }
             .navigationDestination(for: Playlist.self) { PlaylistDetailView(playlistId: $0.id) }
             .navigationDestination(for: Mix.self) { MixDetailView(mix: $0) }
             .navigationDestination(for: RadarRelease.self) { RadarReleaseView(release: $0) }
+            .navigationDestination(for: ArtworkRoute<RadarRelease>.self) { route in
+                RadarReleaseView(release: route.value).artworkZoom(from: route.source)
+            }
     }
 }
 
@@ -332,24 +336,33 @@ struct SearchResultsContainer: View {
             } label: { recentEntryLabel(entry) }
             .buttonStyle(.plain)
         case .artist(let artist):
-            Button { history.arm(entry); navPath.append(artist) } label: { recentEntryLabel(entry) }.buttonStyle(.plain)
+            ArtworkOccurrence { source in
+                Button { history.arm(entry); navPath.append(ArtworkRoute(value: artist, source: source)) } label: { recentEntryLabel(entry) }
+            }.buttonStyle(MotionPressStyle())
         case .album(let album):
-            Button { history.arm(entry); navPath.append(album) } label: { recentEntryLabel(entry) }.buttonStyle(.plain)
+            ArtworkOccurrence { source in
+                Button { history.arm(entry); navPath.append(ArtworkRoute(value: album, source: source)) } label: { recentEntryLabel(entry) }
+            }.buttonStyle(MotionPressStyle())
         case .playlist(let playlist):
-            Button { history.arm(entry); navPath.append(playlist) } label: { recentEntryLabel(entry) }.buttonStyle(.plain)
+            ArtworkOccurrence { source in
+                Button { history.arm(entry); navPath.append(ArtworkRoute(value: playlist, source: source)) } label: { recentEntryLabel(entry) }
+            }.buttonStyle(MotionPressStyle())
         case .mix(let mix):
             // Today's mix of that id when there is one; the saved copy once it's gone.
             let current = MixGenerator.shared.mixes.first { $0.id == mix.id } ?? mix
-            Button { history.arm(.mix(current)); navPath.append(current) } label: { recentEntryLabel(entry) }.buttonStyle(.plain)
+            ArtworkOccurrence { source in
+                Button { history.arm(.mix(current)); navPath.append(ArtworkRoute(value: current, source: source)) } label: { recentEntryLabel(entry) }
+            }.buttonStyle(MotionPressStyle())
         }
     }
 
     private func recentEntryLabel(_ entry: RecentSearchEntry) -> some View {
         HStack(spacing: 12) {
             if case .mix(let mix) = entry {
-                EditorialMixCover(mix: mix, size: 48, cornerRadius: 6)
+                EditorialMixCover(mix: mix, size: 48, cornerRadius: 6).artworkThumbnail()
             } else {
                 CoverArtImage(coverArt: entry.coverArt, size: 48 * Pad.scale, cornerRadius: entry.isCircular ? 24 * Pad.scale : 6)
+                    .artworkThumbnail()
             }
             VStack(alignment: .leading, spacing: 2) {
                 // The playing song in the accent, as in every other song list.
@@ -417,8 +430,9 @@ struct SearchResultsContainer: View {
             }
 
             ForEach(matchingMixes) { mix in
-                Button { history.arm(.mix(mix)); navPath.append(mix) } label: { mixRow(mix) }
-                    .buttonStyle(.plain)
+                ArtworkOccurrence { source in
+                    Button { history.arm(.mix(mix)); navPath.append(ArtworkRoute(value: mix, source: source)) } label: { mixRow(mix) }
+                }.buttonStyle(MotionPressStyle())
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: appSettings.listDensity.verticalPadding + 2, leading: 16,
                                               bottom: appSettings.listDensity.verticalPadding + 2, trailing: 16))
@@ -469,7 +483,7 @@ struct SearchResultsContainer: View {
 
     private func mixRow(_ mix: Mix) -> some View {
         HStack(spacing: 12) {
-            EditorialMixCover(mix: mix, size: 48, cornerRadius: 6)
+            EditorialMixCover(mix: mix, size: 48, cornerRadius: 6).artworkThumbnail()
             VStack(alignment: .leading, spacing: 2) {
                 Text(mix.title).font(.subheadline.weight(.medium)).lineLimit(1)
                 Text(mix.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -539,21 +553,24 @@ struct SearchResultsContainer: View {
 
     private func entityRow<V: Hashable>(value: V, coverArt: String?, circular: Bool,
                                         title: String, subtitle: String?, onTap: @escaping () -> Void) -> some View {
-        Button {
-            onTap()
-            navPath.append(value)
-        } label: {
-            HStack(spacing: 12) {
-                CoverArtImage(coverArt: coverArt, size: 44 * Pad.scale, cornerRadius: circular ? 22 * Pad.scale : 6)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-                    if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+        ArtworkOccurrence { source in
+            Button {
+                onTap()
+                navPath.append(ArtworkRoute(value: value, source: source))
+            } label: {
+                HStack(spacing: 12) {
+                    CoverArtImage(coverArt: coverArt, size: 44 * Pad.scale, cornerRadius: circular ? 22 * Pad.scale : 6)
+                        .artworkThumbnail()
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+                        if let subtitle { Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    }
+                    Spacer()
                 }
-                Spacer()
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .listRowBackground(Color.clear)
         .listRowInsets(EdgeInsets(top: appSettings.listDensity.verticalPadding + 2,
                                   leading: 16, bottom: appSettings.listDensity.verticalPadding + 2, trailing: 16))
@@ -622,7 +639,7 @@ struct SearchSectionHeader: View {
             Spacer(minLength: 12)
             if hidden > 0 {
                 Button {
-                    withAnimation(.easeInOut(duration: 0.25)) { toggle() }
+                    withAnimation(AppMotion.content) { toggle() }
                 } label: {
                     Text(isExpanded ? "Show Less" : "See All")
                         .font(.subheadline.weight(.medium))

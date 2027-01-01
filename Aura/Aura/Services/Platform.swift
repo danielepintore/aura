@@ -131,6 +131,7 @@ private extension EnvironmentValues {
 /// `ScrollView`: inside a `List` it never reports a row as settled and left it invisible.
 private struct ScrollEnter: ViewModifier {
     @Environment(\.scrollEnterApplied) private var applied
+    @Environment(\.accessibilityReduceMotion) private var reduced
     /// How much of the view is on screen, in twentieths, from either edge: 1 once it's in.
     @State private var shown: CGFloat = 1
 
@@ -139,10 +140,11 @@ private struct ScrollEnter: ViewModifier {
     func body(content: Content) -> some View {
         #if canImport(UIKit)
         content
-            .opacity(applied ? 1 : shown)
-            .offset(y: applied ? 0 : (1 - shown) * 12)
+            .opacity(applied || reduced ? 1 : shown)
+            .offset(y: applied || reduced ? 0 : (1 - shown) * 12)
             .environment(\.scrollEnterApplied, true)
             .onGeometryChange(for: CGFloat.self) { proxy in
+                guard !applied, !reduced else { return 1 }
                 let frame = proxy.frame(in: .global)
                 let screen = UIScreen.main.bounds.height
                 guard frame.height > 0 else { return 1 }

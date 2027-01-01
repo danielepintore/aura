@@ -3,6 +3,15 @@ import PhotosUI
 
 struct PlaylistDetailView: View {
     let playlistId: String
+    var preview: Playlist? = nil
+
+    private var visiblePlaylist: PlaylistWithSongs? {
+        if let playlist { return playlist }
+        guard isLoading, let p = preview, p.id == playlistId else { return nil }
+        return PlaylistWithSongs(id: p.id, name: p.name, songCount: p.songCount, duration: p.duration,
+                                 coverArt: p.coverArt, owner: p.owner, entry: nil, comment: p.comment,
+                                 public: p.public)
+    }
 
     @Environment(ServerManager.self) private var serverManager
     @Environment(AudioPlayer.self) private var player
@@ -28,7 +37,7 @@ struct PlaylistDetailView: View {
 
     var body: some View {
         Group {
-            if let playlist = playlist {
+            if let playlist = visiblePlaylist {
                 List {
                     // Header. On an iPhone Duo's wide screen the cover stands at the left and
                     // the name and buttons sit beside it, at its foot, as on an album page.
@@ -104,6 +113,7 @@ struct PlaylistDetailView: View {
                             }
                             .buttonStyle(.borderless)
                         }
+                        .disabled(self.playlist == nil)
                         .frame(maxWidth: wide ? 360 : nil)
                         .padding(.horizontal, wide ? 0 : 16)
                         }
@@ -599,8 +609,8 @@ struct PlaylistDetailView: View {
     /// type-checking in reasonable time.
     @ViewBuilder private var headerCover: some View {
         ZStack {
-            PlaylistCoverView(playlistId: playlistId, coverArt: playlist?.coverArt, size: 200 * Pad.scale, cornerRadius: 12,
-                              placeholderName: playlist?.name)
+            PlaylistCoverView(playlistId: playlistId, coverArt: visiblePlaylist?.coverArt, size: 200 * Pad.scale, cornerRadius: 12,
+                              placeholderName: visiblePlaylist?.name)
                 .id(coverArtRefreshId)
                 .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
 

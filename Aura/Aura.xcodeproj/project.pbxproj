@@ -97,6 +97,7 @@
 		6BB389593BB47BE418CBDC5C /* SlskdClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = BEB587064D721AA775E21C53 /* SlskdClient.swift */; };
 		6F5440002B59F82648E55409 /* GeneratedCoverView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000099 /* GeneratedCoverView.swift */; };
 		6FB177519DD2885535F8A27C /* LocalSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14577CE51C3F74C8D28D4849 /* LocalSearch.swift */; };
+		A19A00000000000000000003 /* MotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000003 /* MotionTests.swift */; };
 		7076A0E916BEEBA79DBB0125 /* SongQueryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C304CD3F933D1DD758E9BB6 /* SongQueryTests.swift */; };
 		70E21359B5544BC573F3BD4B /* AlbumCompletion.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9FF14467AF6F8D18111DBF21 /* AlbumCompletion.swift */; };
 		71286CC0AB14C2CE1591EE11 /* SoulseekPick.swift in Sources */ = {isa = PBXBuildFile; fileRef = E1000002000000000000A008 /* SoulseekPick.swift */; };
@@ -229,6 +230,9 @@
 		E10000010000000000000023 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000023 /* SettingsView.swift */; };
 		E10000010000000000000024 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000024 /* SearchView.swift */; };
 		E10000010000000000000025 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000025 /* NowPlayingView.swift */; };
+		A19A00000000000000000000 /* AppMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000000 /* AppMotion.swift */; };
+		A19A00000000000000000001 /* ArtworkNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000001 /* ArtworkNavigation.swift */; };
+		A19A00000000000000000002 /* PlayerTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000002 /* PlayerTransition.swift */; };
 		E10000010000000000000026 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000026 /* MiniPlayerView.swift */; };
 		E10000010000000000000027 /* AlbumDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000027 /* AlbumDetailView.swift */; };
 		E10000010000000000000028 /* PlaylistDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000028 /* PlaylistDetailView.swift */; };
@@ -445,6 +449,7 @@
 		3939277F6ABF2A5222CAC71B /* AuraURL.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AuraURL.swift; sourceTree = "<group>"; };
 		3B975B6CB466212D4BCB6BB8 /* LocalSearchTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = LocalSearchTests.swift; sourceTree = "<group>"; };
 		3B9C92CA58D03F28FB04AFA4 /* MissingSongsSection.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MissingSongsSection.swift; sourceTree = "<group>"; };
+		A19B00000000000000000003 /* MotionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = MotionTests.swift; sourceTree = "<group>"; };
 		3C304CD3F933D1DD758E9BB6 /* SongQueryTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SongQueryTests.swift; sourceTree = "<group>"; };
 		40E8E704D9B72925B6B94399 /* ImageCropView.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = ImageCropView.swift; sourceTree = "<group>"; };
 		41DF74C93207494A7E1F1347 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = Platforms/WatchOS.platform/Developer/SDKs/WatchOS11.0.sdk/System/Library/Frameworks/Foundation.framework; sourceTree = DEVELOPER_DIR; };
@@ -529,6 +534,9 @@
 		E10000020000000000000023 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		E10000020000000000000024 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		E10000020000000000000025 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
+		A19B00000000000000000000 /* AppMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMotion.swift; sourceTree = "<group>"; };
+		A19B00000000000000000001 /* ArtworkNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkNavigation.swift; sourceTree = "<group>"; };
+		A19B00000000000000000002 /* PlayerTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTransition.swift; sourceTree = "<group>"; };
 		E10000020000000000000026 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
 		E10000020000000000000027 /* AlbumDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumDetailView.swift; sourceTree = "<group>"; };
 		E10000020000000000000028 /* PlaylistDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaylistDetailView.swift; sourceTree = "<group>"; };
@@ -755,6 +763,7 @@
 		552B2B5BE81D4ECC96B2BA91 /* AuraTests */ = {
 			isa = PBXGroup;
 			children = (
+				A19B00000000000000000003 /* MotionTests.swift */,
 				3C304CD3F933D1DD758E9BB6 /* SongQueryTests.swift */,
 				55F4E2D16AB99E6213E82E52 /* SongLinkServiceTests.swift */,
 				E318A59381EE24D9E5853599 /* DisplayFontTests.swift */,
@@ -1007,9 +1016,20 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		A19A00000000000000000099 /* Motion */ = {
+			isa = PBXGroup;
+			children = (
+				A19B00000000000000000000 /* AppMotion.swift */,
+				A19B00000000000000000001 /* ArtworkNavigation.swift */,
+				A19B00000000000000000002 /* PlayerTransition.swift */,
+			);
+			path = Motion;
+			sourceTree = "<group>";
+		};
 		E10000050000000000000006 /* Components */ = {
 			isa = PBXGroup;
 			children = (
+				A19A00000000000000000099 /* Motion */,
 				E10000020000000000000026 /* MiniPlayerView.swift */,
 				E10000020000000000000030 /* SongRowView.swift */,
 				E100000200000000000000B1 /* SkeletonView.swift */,
@@ -1628,6 +1648,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				E1000001000000000000A00E /* SoulseekPickTests.swift in Sources */,
+				A19A00000000000000000003 /* MotionTests.swift in Sources */,
 				7076A0E916BEEBA79DBB0125 /* SongQueryTests.swift in Sources */,
 				30CDA697DD9DFA3D48C1ADEA /* SongLinkServiceTests.swift in Sources */,
 				8D706C18449CC22207E37AA6 /* DisplayFontTests.swift in Sources */,
@@ -1666,6 +1687,9 @@
 				E10000010000000000000023 /* SettingsView.swift in Sources */,
 				E10000010000000000000024 /* SearchView.swift in Sources */,
 				E10000010000000000000025 /* NowPlayingView.swift in Sources */,
+				A19A00000000000000000000 /* AppMotion.swift in Sources */,
+				A19A00000000000000000001 /* ArtworkNavigation.swift in Sources */,
+				A19A00000000000000000002 /* PlayerTransition.swift in Sources */,
 				E10000010000000000000026 /* MiniPlayerView.swift in Sources */,
 				E10000010000000000000027 /* AlbumDetailView.swift in Sources */,
 				E10000010000000000000028 /* PlaylistDetailView.swift in Sources */,

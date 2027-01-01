@@ -130,7 +130,8 @@ struct HomeView: View {
             .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $addingToPlaylist) { AddToPlaylistView(song: $0) }
-            .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id) }
+            .artworkDestinations()
+            .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id, preview: $0) }
             .navigationDestination(for: Artist.self) { ArtistDetailView(artistId: $0.id, artistName: $0.name, coverArt: $0.coverArt) }
             .navigationDestination(for: Playlist.self) { PlaylistDetailView(playlistId: $0.id) }
             .navigationDestination(for: Mix.self) { MixDetailView(mix: $0) }
@@ -157,31 +158,18 @@ struct HomeView: View {
                 QueueView()
             }
         }
-        .onChange(of: player.pendingWrappedPeriod) { _, period in
+        .onChange(of: player.pendingWrappedPeriod, initial: true) { _, period in
             // Tapping the "Wrapped • …" source on Now Playing brings us here.
             guard let period else { return }
             player.pendingWrappedPeriod = nil
-            if !navPath.isEmpty { navPath = NavigationPath() }
-            Task { @MainActor in
-                // Push once Now Playing has finished dismissing — otherwise the root
-                // flashes and a second copy stacks behind it.
-                try? await Task.sleep(for: .milliseconds(250))
-                navPath.append(HomeRoute.wrapped(period))
-            }
+            navPath = NavigationPath([HomeRoute.wrapped(period)])
         }
-        .onChange(of: player.pendingMixId) { _, newId in
+        .onChange(of: player.pendingMixId, initial: true) { _, newId in
             // Tapping a "mix" source on Now Playing brings us here — open that mix.
             guard let id = newId else { return }
             player.pendingMixId = nil
             guard let mix = shelf.first(where: { $0.id == id }) else { return }
-            // Pop to root first so we don't stack a SECOND copy when the mix is already
-            // open in the background (the source was launched from its own detail view).
-            if !navPath.isEmpty { navPath = NavigationPath() }
-            Task { @MainActor in
-                // Push while Now Playing is still dismissing → no root flash, no duplicate.
-                try? await Task.sleep(for: .milliseconds(250))
-                navPath.append(mix)
-            }
+            navPath = NavigationPath([mix])
         }
         .task {
             // Load THIS server's cache instantly (no animation — avoids zoom on launch)
@@ -299,7 +287,8 @@ struct HomeView: View {
     /// How a shelf follows what it shows. Keyed on the songs themselves rather than their
     /// number: playing an album in place of another changes every card of Up Next and leaves
     /// the count as it was, and that swap used to land in one cut.
-    private static let shelfMotion = Animation.smooth(duration: 0.4)
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var shelfMotion: Animation? { reduced ? nil : AppMotion.layout }
 
     private var homeContent: some View {
         VStack(alignment: .leading, spacing: 24) {
@@ -332,8 +321,8 @@ struct HomeView: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .padding(.horizontal)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .animation(.easeInOut(duration: 0.3), value: songCount)
+                    .transition(.opacity)
+                    .animation(AppMotion.content, value: songCount)
                 }
             }
             .scrollEnter()
@@ -370,8 +359,8 @@ struct HomeView: View {
         // A shelf that comes or goes — Up Next once something is queued, Recently Played on a
         // first play — fades in or out, and the shelves below glide to their place. Its own
         // animation can't do it: a view being inserted isn't there yet to carry it.
-        .animation(Self.shelfMotion, value: player.upNextSongs.isEmpty)
-        .animation(Self.shelfMotion, value: recentSongs.isEmpty)
+        .animation(shelfMotion, value: player.upNextSongs.isEmpty)
+        .animation(shelfMotion, value: recentSongs.isEmpty)
     }
 
     // MARK: - Retrospective ("Wrapped") entry
@@ -453,10 +442,11 @@ struct HomeView: View {
                         } else {
                         // The cover already prints the mix's name, so no caption beneath it:
                         // the shelf reads as a row of covers, not covers plus their labels.
-                        NavigationLink(value: mix) {
+                        ArtworkLink(value: mix) {
                             EditorialMixCover(mix: mix, size: coverSize, cornerRadius: Self.coverRadius)
+                                .artworkThumbnail()
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(MotionPressStyle())
                         .contextMenu { mixMenu(mix) }
                         .accessibilityLabel(Text("\(mix.title), \(mix.subtitle)"))
                         }
@@ -535,17 +525,14 @@ struct HomeView: View {
                                 .contextMenu {
                                     songContextMenu(song)
                                 }
-                                .transition(.asymmetric(
-                                    insertion: .move(edge: .trailing).combined(with: .opacity),
-                                    removal: .opacity
-                                ))
+                                .transition(.opacity)
                             }
                         }
                         .padding(.horizontal)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .animation(Self.shelfMotion, value: player.upNextSongs.prefix(15).map(\.id))
+                .transition(.opacity)
+                .animation(shelfMotion, value: player.upNextSongs.prefix(15).map(\.id))
             }
         case .recentlyPlayed:
             if !recentSongs.isEmpty {
@@ -554,20 +541,20 @@ struct HomeView: View {
         case .recentlyAdded:
             if !newestAlbums.isEmpty {
                 albumSection("Recently Added", albums: newestAlbums, listType: "newest")
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .animation(Self.shelfMotion, value: newestAlbums.map(\.id))
+                    .transition(.opacity)
+                    .animation(shelfMotion, value: newestAlbums.map(\.id))
             }
         case .frequentlyPlayed:
             if !frequentAlbums.isEmpty {
                 albumSection("Frequently Played", albums: frequentAlbums, listType: "frequent")
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .animation(Self.shelfMotion, value: frequentAlbums.map(\.id))
+                    .transition(.opacity)
+                    .animation(shelfMotion, value: frequentAlbums.map(\.id))
             }
         case .randomAlbums:
             if !randomAlbums.isEmpty {
                 albumSection("Random Albums", albums: randomAlbums, listType: "random")
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-                    .animation(Self.shelfMotion, value: randomAlbums.map(\.id))
+                    .transition(.opacity)
+                    .animation(shelfMotion, value: randomAlbums.map(\.id))
             }
         case .favoriteSongs:
             if !starredSongs.isEmpty {
@@ -581,16 +568,13 @@ struct HomeView: View {
                         LazyHStack(spacing: 0) {
                             ForEach(Array(starredSongs.prefix(50).enumerated()), id: \.element.id) { index, song in
                                 songCard(song)
-                                    .transition(.asymmetric(
-                                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                                        removal: .opacity
-                                    ))
+                                    .transition(.opacity)
                             }
                         }.padding(.horizontal)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .animation(Self.shelfMotion, value: starredSongs.prefix(50).map(\.id))
+                .transition(.opacity)
+                .animation(shelfMotion, value: starredSongs.prefix(50).map(\.id))
             }
         case .favoriteArtists:
             if !starredArtists.isEmpty {
@@ -603,16 +587,13 @@ struct HomeView: View {
                         LazyHStack(spacing: 16) {
                             ForEach(Array(starredArtists.enumerated()), id: \.element.id) { index, artist in
                                 ArtistCardView(artist: artist, size: artistCircle)
-                                    .transition(.asymmetric(
-                                        insertion: .move(edge: .trailing).combined(with: .opacity),
-                                        removal: .opacity
-                                    ))
+                                    .transition(.opacity)
                             }
                         }.padding(.horizontal)
                     }
                 }
-                .transition(.opacity.combined(with: .move(edge: .bottom)))
-                .animation(Self.shelfMotion, value: starredArtists.map(\.id))
+                .transition(.opacity)
+                .animation(shelfMotion, value: starredArtists.map(\.id))
             }
         }
     }
@@ -632,10 +613,7 @@ struct HomeView: View {
                 LazyHStack(spacing: 12) {
                     ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
                         AlbumCardView(album: album, size: coverSize)
-                            .transition(.asymmetric(
-                                insertion: .move(edge: .trailing).combined(with: .opacity),
-                                removal: .opacity
-                            ))
+                            .transition(.opacity)
                     }
                 }.padding(.horizontal, 16)
             }
@@ -701,7 +679,7 @@ struct HomeView: View {
                 .buttonStyle(.plain)
                 Spacer()
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) {
+                    withAnimation(AppMotion.content) {
                         recentSongsShowGrid.toggle()
                     }
                 } label: {
@@ -742,8 +720,8 @@ struct HomeView: View {
                 .frame(height: CGFloat(songsToShow.count) * rowHeight)
             }
         }
-        .transition(.opacity.combined(with: .move(edge: .bottom)))
-        .animation(Self.shelfMotion, value: recentSongs.prefix(30).map(\.id))
+        .transition(.opacity)
+        .animation(shelfMotion, value: recentSongs.prefix(30).map(\.id))
     }
 
     // MARK: - Data Loading
@@ -853,7 +831,7 @@ struct HomeView: View {
                     isLoading = false
                 }
                 if hasLoadedOnce {
-                    withAnimation(.easeInOut(duration: 0.4)) { update() }
+                    withAnimation(shelfMotion) { update() }
                 } else {
                     update()
                     hasLoadedOnce = true
@@ -867,7 +845,7 @@ struct HomeView: View {
             let recentIds = PlayHistory.shared.recentSongIds(limit: 30)
             let fetchedRecent = await Self.fetchSongs(ids: recentIds, server: server)
             await MainActor.run {
-                withAnimation(.easeInOut(duration: 0.3)) {
+                withAnimation(shelfMotion) {
                     recentSongs = fetchedRecent
                 }
                 ArtworkCache.shared.prefetch(coverArtIds: fetchedRecent.compactMap(\.coverArt), pointSize: 50)

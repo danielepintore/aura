@@ -71,7 +71,8 @@ struct Marquee<Content: View>: View {
     private var overflow: CGFloat { max(0, textWidth - containerWidth) }
     /// A point of slack, so text that "overflows" by a rounding error doesn't animate.
     private var shouldScroll: Bool { overflow > 1 }
-    private var isMoving: Bool { isActive && scenePhase == .active }
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var isMoving: Bool { !reduced && isActive && scenePhase == .active }
 
     var body: some View {
         content()

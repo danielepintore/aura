@@ -281,12 +281,12 @@ struct OfflineArtistsPage: View {
     var body: some View {
         List {
             ForEach(library.artists) { artist in
-                NavigationLink(value: OfflineRoute.artist(artist.id)) {
+                OfflineArtworkLink(page: .artist(artist.id)) {
                     OfflineRow(title: artist.name,
                                detail: OfflineLibraryView.count(artist.albumCount, "album") + " · "
                                    + OfflineLibraryView.count(artist.songs.count, "song")) {
                         CoverArtImage(coverArt: artist.coverArt, size: 44, cornerRadius: 22,
-                                      placeholderName: artist.name, placeholderKind: .artist)
+                                      placeholderName: artist.name, placeholderKind: .artist).artworkThumbnail()
                     }
                 }
                 .offlineRowStyle()
@@ -462,10 +462,10 @@ struct OfflineAlbumCard: View {
     @Environment(AudioPlayer.self) private var player
 
     var body: some View {
-        NavigationLink(value: OfflineRoute.album(album.id)) {
+        OfflineArtworkLink(page: .album(album.id)) {
             VStack(alignment: .leading, spacing: 4) {
                 CoverArtImage(coverArt: album.coverArt, size: size, cornerRadius: 10,
-                              placeholderName: album.name, placeholderKind: .album)
+                              placeholderName: album.name, placeholderKind: .album).artworkThumbnail()
                 Text(album.name)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)

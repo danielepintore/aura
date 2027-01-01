@@ -123,6 +123,7 @@ enum OfflineSongList: Hashable {
 /// Every page an offline tab can push, by id — the pages look their content up in
 /// `OfflineLibrary`, so they follow a download added or removed while they're open.
 enum OfflineRoute: Hashable {
+    indirect case artwork(OfflineRoute, Namespace.ID)
     case album(String)
     case artist(String)
     case playlist(String)
@@ -132,6 +133,17 @@ enum OfflineRoute: Hashable {
     case artists
     case genres
     case downloads
+}
+
+struct OfflineArtworkLink<Label: View>: View {
+    let page: OfflineRoute
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        ArtworkOccurrence { source in
+            NavigationLink(value: OfflineRoute.artwork(page, source), label: label)
+        }
+    }
 }
 
 extension View {
@@ -149,6 +161,8 @@ struct OfflineRouteView: View {
 
     var body: some View {
         switch route {
+        case .artwork(let page, let source):
+            OfflineRouteView(route: page).artworkZoom(from: source)
         case .album(let id):
             if let album = library.album(id) { OfflineAlbumDetailView(album: album) } else { gone }
         case .artist(let id):

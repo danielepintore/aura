@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct PlaylistsView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var layoutMotion: Animation? { reduced ? nil : AppMotion.layout }
     /// Offline: the playlists with songs on this iPhone, from their saved copies, with the
     /// same sort, pins and layouts; what only the server can do is left out.
     var offline = false
@@ -151,7 +153,7 @@ struct PlaylistsView: View {
         HStack(spacing: 14) {
             if isSelecting {
                 Button("Cancel") {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    withAnimation(layoutMotion) {
                         isSelecting = false
                         selectedPlaylistIds.removeAll()
                     }
@@ -179,7 +181,7 @@ struct PlaylistsView: View {
                 // scrolled under it. Both in the secondary colour, as Library's options
                 // button is: the accent made two utility icons the loudest thing on the page.
                 Button {
-                    withAnimation(.easeInOut(duration: 0.2)) { layout = layout.toggled }
+                    withAnimation(layoutMotion) { layout = layout.toggled }
                 } label: {
                     Image(systemName: layout.toggleIcon)
                         .foregroundStyle(.secondary)
@@ -197,7 +199,7 @@ struct PlaylistsView: View {
                         }
                     }
                     if !appSettings.pinnedPlaylistIds.isEmpty {
-                        Toggle(isOn: $pinnedOnTop.animation(.spring(response: 0.3, dampingFraction: 0.85))) {
+                        Toggle(isOn: $pinnedOnTop.animation(layoutMotion)) {
                             Label("Pinned on Top", systemImage: "pin")
                         }
                     }
@@ -208,7 +210,7 @@ struct PlaylistsView: View {
                     }
                     if !offline {
                         Button {
-                            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { isSelecting = true }
+                            withAnimation(layoutMotion) { isSelecting = true }
                         } label: {
                             Label("Select", systemImage: "checkmark.circle")
                         }
@@ -359,6 +361,9 @@ struct PlaylistsView: View {
             }
             .tabRootGlass()
             .refreshable { await refreshTabContent { await loadPlaylists() } }
+            .navigationDestination(for: ArtworkRoute<Playlist>.self) { route in
+                detail(for: route.value.id, preview: route.value).artworkZoom(from: route.source)
+            }
             .navigationDestination(for: Playlist.self) { detail(for: $0.id) }
             .navigationDestination(for: DeepLinkFavorites.self) { _ in
                 SongsListView(title: "Favorite Songs", fetchType: .starred)
@@ -376,23 +381,13 @@ struct PlaylistsView: View {
                 }
                 if let id = player.pendingPlaylistId {
                     player.pendingPlaylistId = nil
-                    Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(300))
-                        navPath.append(PlaylistDeepLink(id: id))
-                    }
+                    navPath.append(PlaylistDeepLink(id: id))
                 }
             }
             .onChange(of: player.pendingPlaylistId) { _, newId in
                 guard let id = newId else { return }
                 player.pendingPlaylistId = nil
-                // Pop to root first so tapping the source doesn't stack a duplicate when
-                // the playlist is already open in the background.
-                if !navPath.isEmpty { navPath = NavigationPath() }
-                // Delay to ensure NavigationStack is active after tab switch / fullScreenCover dismiss
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(500))
-                    navPath.append(PlaylistDeepLink(id: id))
-                }
+                navPath = NavigationPath([PlaylistDeepLink(id: id)])
             }
             .navigationDestination(for: RadioNavLink.self) { _ in
                 RadioPlaylistView()
@@ -426,7 +421,7 @@ struct PlaylistsView: View {
                    presenting: unpinCandidate) { playlist in
                 Button("Cancel", role: .cancel) {}
                 Button("Unpin", role: .destructive) {
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                    withAnimation(layoutMotion) {
                         appSettings.togglePin(playlistId: playlist.id)
                     }
                 }
@@ -469,8 +464,8 @@ struct PlaylistsView: View {
         .task { await loadPlaylists() }
     }
 
-    @ViewBuilder private func detail(for id: String) -> some View {
-        if offline { OfflineRouteView(route: .playlist(id)) } else { PlaylistDetailView(playlistId: id) }
+    @ViewBuilder private func detail(for id: String, preview: Playlist? = nil) -> some View {
+        if offline { OfflineRouteView(route: .playlist(id)) } else { PlaylistDetailView(playlistId: id, preview: preview) }
     }
 
     @ViewBuilder private var loadingPlaceholder: some View {
@@ -580,14 +575,14 @@ struct PlaylistsView: View {
 
     private func openFolder(_ path: String) {
         folderGoingDeeper = true
-        withAnimation(.spring(response: 0.35, dampingFraction: 1)) { folder = path }
+        withAnimation(layoutMotion) { folder = path }
     }
 
     private func leaveFolder() {
         guard !folder.isEmpty else { return }
         let parts = folder.split(separator: "/").dropLast()
         folderGoingDeeper = false
-        withAnimation(.spring(response: 0.35, dampingFraction: 1)) {
+        withAnimation(layoutMotion) {
             folder = parts.isEmpty ? "" : parts.joined(separator: "/") + "/"
         }
     }
@@ -598,7 +593,7 @@ struct PlaylistsView: View {
         Button { openFolder(path) } label: { Label("Open", systemImage: "folder") }
         if inside.contains(where: { !appSettings.isPinned($0.id) }) {
             Button {
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                withAnimation(layoutMotion) {
                     for playlist in inside where !appSettings.isPinned(playlist.id) {
                         appSettings.togglePin(playlistId: playlist.id)
                     }
@@ -671,7 +666,7 @@ struct PlaylistsView: View {
                                     if isPinned {
                                         unpinCandidate = playlist
                                     } else {
-                                        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+                                        withAnimation(layoutMotion) {
                                             appSettings.togglePin(playlistId: playlist.id)
                                         }
                                     }
@@ -701,24 +696,31 @@ struct PlaylistsView: View {
     }
 
     private func playlistCell(_ playlist: Playlist, isPinned: Bool) -> some View {
-        playlistItem(playlist, isPinned: isPinned)
-            .contentShape(Rectangle())
-            .onTapGesture {
-                if isSelecting {
-                    if selectedPlaylistIds.contains(playlist.id) {
-                        selectedPlaylistIds.remove(playlist.id)
-                    } else {
-                        selectedPlaylistIds.insert(playlist.id)
-                    }
-                } else {
-                    navPath.append(playlist)
-                }
-            }
-            .contextMenu {
+        ArtworkOccurrence { source in
+            let select: () -> Void = {
                 if !isSelecting {
-                    playlistContextMenu(playlist)
+                    navPath.append(ArtworkRoute(value: playlist, source: source))
+                } else if selectedPlaylistIds.contains(playlist.id) {
+                    selectedPlaylistIds.remove(playlist.id)
+                } else {
+                    selectedPlaylistIds.insert(playlist.id)
                 }
             }
+            if layout == .grid {
+                Button(action: select) {
+                    playlistItem(playlist, isPinned: isPinned).contentShape(Rectangle())
+                }
+                .buttonStyle(MotionPressStyle())
+            } else {
+                // The row already contains a separate pin button.
+                playlistItem(playlist, isPinned: isPinned)
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: select)
+            }
+        }
+        .contextMenu {
+            if !isSelecting { playlistContextMenu(playlist) }
+        }
     }
 
     private func deletePlaylists() {
@@ -999,6 +1001,7 @@ struct PlaylistCardView: View {
                 PlaylistCoverView(playlistId: playlist.id, coverArt: playlist.coverArt,
                                   cacheToken: playlist.changed, size: 180 * Pad.scale, cornerRadius: 12,
                                   placeholderName: playlist.name)
+                    .artworkThumbnail()
                 if isPinned {
                     // A quiet badge, not a sticker: in the accent, every pinned cover carried a
                     // bright dot that outshouted the artwork. A small white pin on a dark,
@@ -1051,7 +1054,7 @@ private struct PinDropDelegate: DropDelegate {
         guard let dragged, dragged != target,
               let from = settings.pinnedPlaylistOrder.firstIndex(of: dragged),
               let to = settings.pinnedPlaylistOrder.firstIndex(of: target) else { return }
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) {
+        withAnimation(AppMotion.layout) {
             settings.movePinnedPlaylist(from: IndexSet(integer: from), to: to > from ? to + 1 : to)
         }
     }

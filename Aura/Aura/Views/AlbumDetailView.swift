@@ -12,7 +12,7 @@ struct AlbumCanvas: View {
         Rectangle()
             .fill(color.gradient)
             .ignoresSafeArea()
-            .animation(.easeOut(duration: 0.35), value: color)
+            .animation(AppMotion.background, value: color)
             .task(id: [coverArt, fallbackCoverArt]) {
                 tint = nil
                 for key in [coverArt, fallbackCoverArt].compactMap({ $0 }) {
@@ -28,6 +28,15 @@ struct AlbumCanvas: View {
 
 struct AlbumDetailView: View {
     let albumId: String
+    var preview: Album? = nil
+
+    private var visibleAlbum: AlbumWithSongs? {
+        if let album { return album }
+        guard isLoading, let a = preview, a.id == albumId else { return nil }
+        return AlbumWithSongs(id: a.id, name: a.name, artist: a.artist, artistId: a.artistId,
+                              coverArt: a.coverArt, songCount: a.songCount, duration: a.duration,
+                              year: a.year, genre: a.genre, song: nil)
+    }
 
     @Environment(ServerManager.self) private var serverManager
     @Environment(AudioPlayer.self) private var player
@@ -47,15 +56,16 @@ struct AlbumDetailView: View {
 
     var body: some View {
         Group {
-            if let album = album {
+            if let album = visibleAlbum {
                 let fallback = album.song?.lazy.compactMap(\.coverArt).first { $0 != album.coverArt }
                 List {
                     // Header. On an iPhone Duo's wide screen the cover stands at the left and
                     // the name and buttons sit beside it, at its foot, as on a playlist page.
                     headerLayout {
                         // A song's own art when the album's has none (its art taken from a track without any).
-                        CoverArtAsyncImage(coverArt: album.coverArt, size: wide ? 220 * Pad.scale : 260,
-                                           fallbackCoverArt: fallback)
+                        CoverArtAsyncImage(coverArt: album.coverArt ?? fallback, size: wide ? 220 * Pad.scale : 260,
+                                           fallbackCoverArt: fallback, placeholderName: album.name,
+                                           placeholderKind: .album)
                             .overlay {
                                 AnimatedCoverOverlay(coverArt: album.coverArt)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -89,6 +99,7 @@ struct AlbumDetailView: View {
                         HStack(spacing: 12) {
                             Button { toggleAlbumStar() } label: {
                                 Image(systemName: isStarred ? "heart.fill" : "heart")
+                                    .playbackSymbol(isStarred)
                                     .font(.title3)
                                     .foregroundStyle(accentColor)
                                     .frame(width: 50, height: 40)
@@ -166,6 +177,7 @@ struct AlbumDetailView: View {
                             }
                             .buttonStyle(.borderless)
                         }
+                        .disabled(self.album == nil)
                         .frame(maxWidth: wide ? 420 : nil)
                         .padding(.horizontal, wide ? 0 : 16)
                         .padding(.top, 8)
@@ -181,7 +193,10 @@ struct AlbumDetailView: View {
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
 
-                    // Song list
+                    if self.album == nil {
+                        ProgressView().frame(maxWidth: .infinity)
+                            .listRowSeparator(.hidden).listRowBackground(Color.clear)
+                    }
                     if let songs = album.song {
                         let isSingle = songs.count <= 1
                         let multiDisc = Set(songs.compactMap(\.discNumber)).count > 1
@@ -298,14 +313,14 @@ struct AlbumDetailView: View {
         }
         do {
             let result = try await SubsonicClient.shared.getAlbum(server: server, id: albumId)
-            // Check if album is starred
+            guard !Task.isCancelled else { return }
+            if album == nil { isStarred = preview?.isStarred ?? false }
+            album = result
+            isLoading = false
+            let initialStar = isStarred
             let starred = try? await SubsonicClient.shared.getStarred2(server: server)
-            let albumStarred = starred?.album?.contains(where: { $0.id == albumId }) ?? false
-            await MainActor.run {
-                album = result
-                isStarred = albumStarred
-                isLoading = false
-            }
+            guard !Task.isCancelled, let starred, isStarred == initialStar else { return }
+            isStarred = starred.album?.contains(where: { $0.id == albumId }) ?? false
         } catch {
             AppLogger.shared.log("❌ Album load error: \(error.localizedDescription)")
             await MainActor.run { isLoading = false }

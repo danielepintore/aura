@@ -22,16 +22,17 @@ struct AlbumCardView: View {
     }
 
     var body: some View {
-        NavigationLink(value: album) {
+        ArtworkLink(value: album) {
             VStack(alignment: .leading, spacing: 4) {
                 CoverArtImage(coverArt: album.coverArt, size: size, cornerRadius: 12,
                               placeholderName: album.name, placeholderKind: .album)
+                    .artworkThumbnail()
                 Text(album.name).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
                 Text(album.artist ?? String(localized: "Unknown Artist")).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             }
             .frame(width: size)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(album.name), \(album.artist ?? String(localized: "Unknown Artist"))")
         .accessibilityHint("Double tap to view album")
@@ -104,15 +105,16 @@ struct ArtistCardView: View {
     var size: CGFloat = 140
 
     var body: some View {
-        NavigationLink(value: artist) {
+        ArtworkLink(value: artist) {
             VStack(spacing: 8) {
                 CoverArtImage(coverArt: artist.coverArt, size: size, cornerRadius: size / 2,
                               placeholderName: artist.name, placeholderKind: .artist)
+                    .artworkThumbnail()
                 Text(artist.name).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
             }
             .frame(width: size)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(MotionPressStyle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(artist.name)
         .accessibilityHint("Double tap to view artist")

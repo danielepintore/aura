@@ -35,6 +35,7 @@ struct SongRowView: View {
                     Text(song.title)
                         .font(.subheadline.weight(.medium))
                         .foregroundStyle(player.currentSong?.id == song.id ? accentColor : .primary)
+                        .animation(AppMotion.content, value: player.currentSong?.id == song.id)
                         .lineLimit(1)
                     if song.isExplicit {
                         Text("E")

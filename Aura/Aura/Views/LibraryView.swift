@@ -72,8 +72,9 @@ struct LibraryView: View {
                 case .radar: MixDetailView(mix: RadarService.shared.current?.mix ?? Radar.emptyMix)
                 }
             }
+            .artworkDestinations()
             .navigationDestination(for: Album.self) { album in
-                AlbumDetailView(albumId: album.id)
+                AlbumDetailView(albumId: album.id, preview: album)
             }
             .navigationDestination(for: Artist.self) { artist in
                 ArtistDetailView(artistId: artist.id, artistName: artist.name, coverArt: artist.coverArt)
@@ -127,17 +128,7 @@ struct LibraryView: View {
     private func consumePendingArtist() {
         guard let id = player.pendingArtistId else { return }
         player.pendingArtistId = nil
-        // Pop back to root then push the artist
-        if !navPath.isEmpty {
-            navPath = NavigationPath()
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(350))
-                guard !Task.isCancelled else { return }
-                navPath.append(DeepLinkArtist(id: id))
-            }
-        } else {
-            navPath.append(DeepLinkArtist(id: id))
-        }
+        navPath = NavigationPath([DeepLinkArtist(id: id)])
     }
 
     private func consumePendingAlbum() {
@@ -555,9 +546,10 @@ struct ArtistsFullListView: View {
                 }
             } else {
                 List(filteredArtists) { artist in
-                    NavigationLink(value: artist) {
+                    ArtworkLink(value: artist) {
                         HStack(spacing: 12) {
                             CoverArtImage(coverArt: artist.coverArt, size: 44 * Pad.scale, cornerRadius: 22 * Pad.scale)
+                                .artworkThumbnail()
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(artist.name).font(.subheadline.weight(.medium))
                                 HStack(spacing: 4) {

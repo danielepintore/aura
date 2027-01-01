@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var chromeMotion: Animation? { reduced ? nil : AppMotion.layout }
     @Environment(ServerManager.self) private var serverManager
     @Environment(AudioPlayer.self) private var audioPlayer
     @State private var selectedTab = 0
@@ -28,6 +30,7 @@ struct ContentView: View {
                 welcomeView
             }
         }
+        .modifier(PlayerTransitionHost(onDismiss: handlePostDismissNavigation))
         // Online and offline alike, and at launch as well as on coming back to the front.
         .sheet(isPresented: Bindable(SupportPrompt.shared).isShown) { SupportCard() }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -55,13 +58,6 @@ struct ContentView: View {
     /// value read once then kept the phone's gap until something else redrew the bars.
     @State private var tabBarBeside = false
 
-    private var compactMiniPlayerEnabled: Bool {
-        if #available(iOS 26.1, *) {
-            return !BottomChrome.isPad
-        }
-        return false
-    }
-
     /// A tap on the tab already open sets it again: on Search that empties the field, as
     /// the other tabs go back to their first page.
     private var tabSelection: Binding<Int> {
@@ -83,10 +79,10 @@ struct ContentView: View {
                 }
             }
             .tint(appSettings.activeTheme.accentColor)
-            .compactMiniPlayer((audioPlayer.hasQueue || RemoteLink.shared.connected != nil) && compactMiniPlayerEnabled)
-            // Eased, with a little give, so lists ride up and down with the cards instead of jumping.
+            .compactMiniPlayer(audioPlayer.hasQueue || RemoteLink.shared.connected != nil, bottomGap: tabBarGap)
+            // Keep list clearance in sync with the cards.
             .onChange(of: fetchCardInset, initial: true) { _, inset in
-                withAnimation(.spring(response: 0.45, dampingFraction: 0.75)) { BottomChrome.shared.cardInset = inset }
+                withAnimation(chromeMotion) { BottomChrome.shared.cardInset = inset }
             }
             .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.leading > 0 || $0.safeAreaInsets.trailing > 0 } action: {
                 tabBarBeside = $0
@@ -105,17 +101,17 @@ struct ContentView: View {
                 #else
                 FetchProgressBanner(bottomGap: audioPlayer.hasQueue ? 6 : tabBarGap, height: $fetchCardHeight,
                                     openDownloads: { showDownloadManager = true })
-                    .animation(.spring(response: 0.4, dampingFraction: 0.85), value: ReleaseFetcher.shared.fetches.map(\.id))
+                    .animation(chromeMotion, value: ReleaseFetcher.shared.fetches.map(\.id))
                 #endif
 
                 // Measured in a stack, which is zero tall once the row has gone.
                 VStack(spacing: 0) { PlayingElsewhereRow() }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { elsewhereHeight = $0 }
                     .padding(.bottom, audioPlayer.hasQueue || RemoteLink.shared.connected != nil ? 0 : tabBarGap)
-                    .animation(.smooth(duration: 0.35), value: RemoteLink.shared.playingElsewhere?.playing)
+                    .animation(chromeMotion, value: RemoteLink.shared.playingElsewhere?.playing)
 
                 // Above the fetch card, which a stack otherwise draws on top while it leaves.
-                if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
                     Color.clear.frame(height: 48)
                 }
             }
@@ -131,15 +127,6 @@ struct ContentView: View {
         // the top safe area, so an inset here would do nothing.
         .overlay(alignment: .top) {
             ConnectionBanner()
-        }
-        .fullScreenCover(isPresented: Binding(
-            get: { audioPlayer.isShowingNowPlaying },
-            set: { audioPlayer.isShowingNowPlaying = $0 }
-        ), onDismiss: {
-            handlePostDismissNavigation()
-        }) {
-            NowPlayingView()
-                .duoPreview()
         }
         .sheet(isPresented: $showDownloadManager) {
             NavigationStack {
@@ -218,11 +205,11 @@ struct ContentView: View {
                 }
             }
             .tint(appSettings.activeTheme.accentColor)
-            .compactMiniPlayer((audioPlayer.hasQueue || RemoteLink.shared.connected != nil) && compactMiniPlayerEnabled)
+            .compactMiniPlayer(audioPlayer.hasQueue || RemoteLink.shared.connected != nil, bottomGap: tabBarGap)
 
             VStack(spacing: 0) {
                 Spacer()
-                if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
                     Color.clear.frame(height: 48)
                 }
             }
@@ -231,15 +218,6 @@ struct ContentView: View {
             .allowsHitTesting(!keyboardVisible)
 
             ToastOverlay()
-        }
-        .fullScreenCover(isPresented: Binding(
-            get: { audioPlayer.isShowingNowPlaying },
-            set: { audioPlayer.isShowingNowPlaying = $0 }
-        ), onDismiss: {
-            handlePostDismissNavigation()
-        }) {
-            NowPlayingView()
-                .duoPreview()
         }
         // Now Playing's links open in the tab that holds them, as online.
         .onChange(of: audioPlayer.pendingArtistId) { _, newId in
@@ -387,22 +365,9 @@ struct ContentView: View {
         if audioPlayer.pendingRadioOpen {
             audioPlayer.pendingRadioOpen = false
             switchToPlaylistsTab()
-            // Delay so the new PlaylistsView instance has time to mount
-            // before we trigger the navigation via isShowingRadioPlaylist
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(300))
-                guard !Task.isCancelled else { return }
-                audioPlayer.isShowingRadioPlaylist = true
-            }
+            audioPlayer.isShowingRadioPlaylist = true
         }
-        if audioPlayer.pendingFavoritesOpen {
-            switchToLibraryTab()
-            // Delay so LibraryView mounts before it reads the flag
-            Task { @MainActor in
-                try? await Task.sleep(for: .milliseconds(300))
-                // LibraryView .onAppear / .onChange will pick up the flag
-            }
-        }
+        if audioPlayer.pendingFavoritesOpen { switchToLibraryTab() }
         if audioPlayer.pendingArtistId != nil {
             switchToLibraryTab()
         }

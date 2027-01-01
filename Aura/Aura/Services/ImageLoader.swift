@@ -715,6 +715,7 @@ struct CoverArtImage: View {
     /// The cache key the current `image` was resolved for — lets a retry bump tell
     /// "already loaded" apart from "still a placeholder".
     @State private var loadedKey: String?
+    @State private var requestedKey: String?
 
     private var requestSize: Int {
         ArtworkCache.normalizedSize(Int(size * PlatformScreen.scale))
@@ -754,7 +755,10 @@ struct CoverArtImage: View {
                 image = cached
             }
         }
-        .task(id: retryKey) { await loadCached() }
+        .task(id: retryKey) {
+            requestedKey = cacheKey
+            await loadCached()
+        }
     }
 
     /// Re-runs the fetch both when the cover itself changes and when a reconnection
@@ -766,6 +770,8 @@ struct CoverArtImage: View {
 
     private func loadCached() async {
         guard let coverArt = coverArt, let key = cacheKey else {
+            image = nil
+            loadedKey = nil
             AppLogger.shared.log("🖼 CoverArtImage has no coverArt id", level: .debug)
             return
         }
@@ -779,15 +785,17 @@ struct CoverArtImage: View {
         if resolvedImage == nil, cacheToken == nil, requestSize > thumb {
             Task {
                 if let small = await ArtworkCache.shared.fetchImage(coverArt: coverArt, requestSize: thumb, key: "\(coverArt)_\(thumb)"),
-                   image == nil { image = small }
+                   requestedKey == key, image == nil { image = small }
             }
         }
         if let result = await ArtworkCache.shared.fetchImage(coverArt: coverArt, requestSize: requestSize, key: key) {
+            guard !Task.isCancelled else { return }
             await MainActor.run { self.image = result; self.loadedKey = key }
         } else if let fb = fallbackCoverArt, fb != coverArt {
             // Primary id had no art — try the album cover.
             let fbKey = cacheToken.map { "\(fb)_\($0)_\(requestSize)" } ?? "\(fb)_\(requestSize)"
             if let result = await ArtworkCache.shared.fetchImage(coverArt: fb, requestSize: requestSize, key: fbKey) {
+                guard !Task.isCancelled else { return }
                 await MainActor.run { self.image = result; self.loadedKey = key }
             }
         }
@@ -809,6 +817,7 @@ struct CoverArtAsyncImage: View {
     var placeholderName: String? = nil
     var placeholderKind: PlaceholderCoverView.Kind = .generic
     var cornerRadius: CGFloat = 12
+    var replacementAnimation: Animation? = nil
 
     @State private var image: PlatformImage?
     /// Track the coverArt we loaded so we can detect changes without re-flashing
@@ -853,6 +862,8 @@ struct CoverArtAsyncImage: View {
                 Image(platformImage: img)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
+                    .id(ObjectIdentifier(img))
+                    .transition(.opacity)
             } else {
                 PlaceholderCoverView(seed: placeholderName ?? coverArt ?? "music",
                                      kind: placeholderKind, size: size, cornerRadius: cornerRadius)
@@ -860,6 +871,7 @@ struct CoverArtAsyncImage: View {
         }
         .frame(width: size, height: size)
         .clipShape(RoundedRectangle(cornerRadius: cornerRadius))
+        .animation(replacementAnimation, value: loadedCoverArt)
         .onAppear { loadFromCacheSync() }
         .task(id: retryKey) { await loadImage() }
     }
@@ -869,7 +881,7 @@ struct CoverArtAsyncImage: View {
     /// for covers that resolved at a big enough size, so a bump only costs a refetch
     /// where one is actually needed.
     private var retryKey: String {
-        "\(coverArt ?? "")#\(requestSize)#\(ArtworkRetry.shared.generation)"
+        "\(coverArt ?? "")#\(fallbackCoverArt ?? "")#\(requestSize)#\(ArtworkRetry.shared.generation)"
     }
 
     /// Whether what is in hand is already at least as sharp as what is being asked for.
@@ -891,6 +903,9 @@ struct CoverArtAsyncImage: View {
 
     private func loadImage() async {
         guard let coverArt else {
+            image = nil
+            loadedCoverArt = nil
+            loadedSize = 0
             AppLogger.shared.log("🖼 CoverArtAsyncImage has no coverArt id", level: .debug)
             return
         }
@@ -910,23 +925,15 @@ struct CoverArtAsyncImage: View {
         // 44-point lyrics header must NOT throw the hero copy away and fetch a
         // thumbnail: the picture would come back coarse the next time it grows.
         if haveSharpEnough { return }
-        if let result = await ArtworkCache.shared.fetchImage(coverArt: coverArt, requestSize: requestSize, key: key) {
-            await MainActor.run {
-                self.image = result
-                self.loadedCoverArt = coverArt
-                self.loadedSize = requestSize
-            }
-        } else if let fb = fallbackCoverArt, fb != coverArt {
-            // Primary id had no art — try the album cover.
-            let fbKey = cacheKey(for: fb)
-            if let result = await ArtworkCache.shared.fetchImage(coverArt: fb, requestSize: requestSize, key: fbKey) {
-                await MainActor.run {
-                    self.image = result
-                    self.loadedCoverArt = coverArt
-                    self.loadedSize = requestSize
-                }
-            }
+        var result = await ArtworkCache.shared.fetchImage(coverArt: coverArt, requestSize: requestSize, key: key)
+        if result == nil, !Task.isCancelled, let fb = fallbackCoverArt, fb != coverArt {
+            result = await ArtworkCache.shared.fetchImage(coverArt: fb, requestSize: requestSize, key: cacheKey(for: fb))
         }
+        guard !Task.isCancelled else { return }
+        // Keep the previous image during loading, never after a failed replacement.
+        image = result ?? ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt)
+        loadedCoverArt = coverArt
+        loadedSize = result == nil ? 0 : requestSize
     }
 }
 
@@ -1021,19 +1028,22 @@ extension ArtworkCache {
 
 /// Plays an animated cover over the still one, or shows nothing for a still cover.
 struct AnimatedCoverOverlay: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
     let coverArt: String?
     var requestSize = 600
     @State private var data: Data?
 
     var body: some View {
         ZStack {
-            if let data { AnimatedImagePlayer(data: data) }
+            if !reduced, let data { AnimatedImagePlayer(data: data).id(coverArt) }
         }
         .allowsHitTesting(false)
-        .task(id: coverArt) {
+        .task(id: reduced ? nil : coverArt) {
             data = nil
-            guard let coverArt else { return }
-            data = await ArtworkCache.shared.animatedData(forCoverArt: coverArt, requestSize: requestSize)
+            guard !reduced, let coverArt else { return }
+            let result = await ArtworkCache.shared.animatedData(forCoverArt: coverArt, requestSize: requestSize)
+            guard !Task.isCancelled else { return }
+            data = result
         }
     }
 }

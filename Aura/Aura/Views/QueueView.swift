@@ -1,6 +1,8 @@
 import SwiftUI
 
 struct QueueView: View {
+    @Environment(\.accessibilityReduceMotion) private var reduced
+    private var layoutMotion: Animation? { reduced ? nil : AppMotion.layout }
     @Environment(AudioPlayer.self) private var player
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAccentColor) private var accentColor
@@ -210,8 +212,8 @@ struct QueueView: View {
         }
         // A song played leaves the top and the rest slide up; a new album's songs fade
         // in over the old — rather than every row rewritten where it stands.
-        .animation(.smooth(duration: 0.35), value: Self.keyed(player.userQueue).map(\.id))
-        .animation(.smooth(duration: 0.35), value: Self.keyed(autoNextSongs).map(\.id))
+        .animation(layoutMotion, value: Self.keyed(player.userQueue).map(\.id))
+        .animation(layoutMotion, value: Self.keyed(autoNextSongs).map(\.id))
         .scrollIndicators(.hidden)
         .scrollContentBackground(.hidden)
         .onDisappear { undoTimer?.invalidate() }
@@ -236,7 +238,7 @@ struct QueueView: View {
                 }
                 .padding(.bottom, 16)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
-                .animation(.spring(response: 0.3), value: undoQueue != nil)
+                .animation(layoutMotion, value: undoQueue != nil)
             }
         }
     }
@@ -333,7 +335,7 @@ extension QueueView {
                 if new - old > 4, new >= 24 { onScrollDown?(true) }
             }
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top > 2 } action: { _, under in
-                withAnimation(.easeOut(duration: 0.2)) { scrolledUnder = under }
+                withAnimation(AppMotion.content) { scrolledUnder = under }
             }
             // The controls come back the moment the list reaches its top, not on any scroll up.
             .onScrollGeometryChange(for: Bool.self) { $0.contentOffset.y + $0.contentInsets.top < 24 } action: { _, top in
@@ -346,8 +348,8 @@ extension QueueView {
                     Color.white
                 }
             }
-            .animation(.smooth(duration: 0.35), value: Self.keyed(player.userQueue).map(\.id))
-            .animation(.smooth(duration: 0.35), value: Self.keyed(autoNextSongs).map(\.id))
+            .animation(layoutMotion, value: Self.keyed(player.userQueue).map(\.id))
+            .animation(layoutMotion, value: Self.keyed(autoNextSongs).map(\.id))
             // Warm every row's cover up front — loading them as they scroll in shows placeholders.
             .task(id: upcomingCovers) {
                 ArtworkCache.shared.prefetch(coverArtIds: upcomingCovers, pointSize: 52)
