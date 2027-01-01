@@ -179,6 +179,8 @@ final class AppSettings {
     var downloadQuality: DownloadQuality = .high
     var offlineMode: Bool = false
     var betaFeaturesEnabled: Bool = false
+    /// Compact mini-player layout. One presentation, on iPhone, with no legacy variant.
+    var compactMiniPlayer: Bool = true
     var externalServiceURL: String = "127.0.0.1"
     var externalServicePort: Int = 5030
     var slskdUsername: String = "slskd"
@@ -281,6 +283,7 @@ final class AppSettings {
             downloadQuality = decoded.downloadQuality ?? .high
             offlineMode = decoded.offlineMode ?? false
             betaFeaturesEnabled = decoded.betaFeaturesEnabled ?? false
+            compactMiniPlayer = decoded.compactMiniPlayer ?? true
             externalServiceURL = decoded.externalServiceURL ?? "127.0.0.1"
             externalServicePort = decoded.externalServicePort ?? 5030
             slskdUsername = decoded.slskdUsername ?? "slskd"
@@ -357,6 +360,7 @@ final class AppSettings {
             scrobbleThreshold: scrobbleThreshold, replayGain: replayGain,
             downloadQuality: downloadQuality, offlineMode: offlineMode,
             betaFeaturesEnabled: betaFeaturesEnabled,
+            compactMiniPlayer: compactMiniPlayer,
             externalServiceURL: externalServiceURL,
             externalServicePort: externalServicePort,
             slskdUsername: slskdUsername,
@@ -448,6 +452,7 @@ struct SettingsData: Codable {
     var downloadQuality: DownloadQuality?
     var offlineMode: Bool?
     var betaFeaturesEnabled: Bool?
+    var compactMiniPlayer: Bool?
     var externalServiceURL: String?
     var externalServicePort: Int?
     var slskdUsername: String?
@@ -728,7 +733,9 @@ enum TabItem: String, Codable, Identifiable, CaseIterable {
     /// On an iPad, Search leaves the row of named tabs for the magnifier at its end.
     #if os(iOS)
     var role: TabRole? {
-        self == .search && UIDevice.current.userInterfaceIdiom == .pad ? .search : nil
+        self == .search && (UIDevice.current.userInterfaceIdiom == .pad || AppSettings.shared.compactMiniPlayer)
+            ? .search
+            : nil
     }
     #endif
 
