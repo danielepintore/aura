@@ -539,7 +539,7 @@ struct NowPlayingView: View {
                 .id(song.id)
                 .transition(.opacity)
                 .animation(AppMotion.content, value: song.id)
-                .expandedFrame(.title)
+                .expandedFrame(.title, active: !showLyrics)
                 if !showLyrics { songActions(song).playerSecondary() }
             }
             .multilineTextAlignment(.leading)
@@ -894,7 +894,7 @@ struct NowPlayingView: View {
                     } else if abs(value.translation.width) > abs(value.translation.height) {
                         coverDragAxis = !showLyrics && artworkHitArea.contains(point) ? .horizontal : .ignored
                     } else {
-                        coverDragAxis = value.translation.height > 0 || motion.displayed < 1 ? .vertical : .ignored
+                        coverDragAxis = value.translation.height > 0 || motion.progress < 1 ? .vertical : .ignored
                     }
                 }
                 switch coverDragAxis {
@@ -1584,12 +1584,14 @@ struct NowPlayingView: View {
                         .overlay(Color.black.opacity(backdropTone.veil))
                         .drawingGroup()
                         .id(ObjectIdentifier(img))
+                        .playerSecondary()
                         .transition(.opacity)
                     // If cover is too dark, blend in the most vibrant color
                     if let vibrant = backdropTone.vibrant {
                         LinearGradient(colors: [vibrant.opacity(0.5), vibrant.opacity(0.15)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                             .blendMode(.screen)
+                            .playerSecondary()
                     }
                 }
             }
@@ -1598,7 +1600,6 @@ struct NowPlayingView: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .ignoresSafeArea(.all)
-            .animation(reduced ? AppMotion.content : AppMotion.background, value: backgroundImage)
             .task(id: song.coverArt ?? song.albumId) {
                 await loadBackgroundImage(for: song)
             }
@@ -1647,8 +1648,13 @@ struct NowPlayingView: View {
         let tone = await Self.backdropTone(of: image)
         // A fast skip may have replaced this cover during the colour analysis.
         guard !Task.isCancelled else { return }
-        backgroundImage = image
-        backdropTone = tone
+        // Presentation already drives the backdrop's opacity. Only a track
+        // replacement in the settled player needs its own crossfade.
+        let crossfade = motion.progress == 1 && backgroundImage != nil
+        withAnimation(crossfade ? (reduced ? AppMotion.content : AppMotion.background) : nil) {
+            backgroundImage = image
+            backdropTone = tone
+        }
     }
 
     /// Runs the pixel analysis off the main thread.

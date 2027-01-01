@@ -8,9 +8,8 @@ enum AppMotion {
     static let layout = Animation.smooth(duration: 0.36)
     static let recovery = Animation.spring(duration: 0.32, bounce: 0)
 
-    static func settle(velocity: Double, recovering: Bool) -> Animation {
-        .interpolatingSpring(duration: recovering ? 0.32 : 0.46, bounce: 0,
-                             initialVelocity: min(5, max(0, velocity)))
+    static func playerSpring(recovering: Bool) -> Spring {
+        Spring(duration: recovering ? 0.32 : 0.46, bounce: 0)
     }
 }
 

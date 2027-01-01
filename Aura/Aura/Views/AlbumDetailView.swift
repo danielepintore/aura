@@ -70,6 +70,7 @@ struct AlbumDetailView: View {
                                 AnimatedCoverOverlay(coverArt: album.coverArt)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
                             }
+
                             .coverMenu(cornerRadius: 12, actions: [
                                 CoverMenuAction(title: String(localized: "Save Cover Art"),
                                                 systemImage: "square.and.arrow.down") {

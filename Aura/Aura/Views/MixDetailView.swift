@@ -28,6 +28,7 @@ struct MixDetailView: View {
                 // Cover + name + description sit at the top; the track list follows
                 // directly below the buttons, so hiding Save just lifts the list.
                 EditorialMixCover(mix: shown, size: 200)
+
                     .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
             } titles: { wide in
                 Text(shown.title).font(wide ? .title.bold() : .title2.bold())

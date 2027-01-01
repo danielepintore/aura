@@ -64,7 +64,8 @@ struct MotionTests {
         let motion = PlayerTransitionCoordinator()
         motion.bounds = CGRect(x: 0, y: 0, width: 400, height: 800)
         motion.request(true)
-        motion.displayed = 0.75
+        motion.drag(-600, fromMini: true)
+        motion.release(fromMini: true, velocity: 0)
         motion.drag(200, fromMini: false)
         motion.drag(-400, fromMini: true)
         #expect(motion.progress == 0.5)
@@ -82,5 +83,51 @@ struct MotionTests {
         #expect(!motion.mounted)
         #expect(motion.draggingFromMini == nil)
         #expect(!motion.wantsExpansion)
+    }
+
+    @Test("A rendered cover alone cannot hand off the compact player")
+    @MainActor func handoff() {
+        let motion = PlayerTransitionCoordinator()
+        motion.bounds = CGRect(x: 0, y: 0, width: 400, height: 800)
+        motion.compact = [
+            .surface: CGRect(x: 20, y: 700, width: 360, height: 48),
+            .artwork: CGRect(x: 32, y: 708, width: 32, height: 32),
+            .title: CGRect(x: 74, y: 708, width: 190, height: 32)
+        ]
+        motion.drag(-350, fromMini: true)
+        motion.expanded[.artwork] = CGRect(x: 40, y: 94, width: 320, height: 320)
+        motion.appeared()
+        #expect(!motion.ready)
+        motion.expanded[.title] = CGRect(x: 40, y: 450, width: 230, height: 52)
+        motion.expanded[.play] = CGRect(x: 175, y: 600, width: 50, height: 50)
+        motion.expanded[.next] = .null
+        #expect(!motion.measured)
+        motion.expanded[.next] = CGRect(x: 270, y: 610, width: 30, height: 30)
+        motion.appeared()
+        #expect(motion.ready)
+        #expect(motion.progress == 0.5)
+        let source = motion.source
+        motion.compact.removeAll()
+        #expect(motion.source == source)
+        #expect(motion.origin[.artwork]?.width == 32)
+        motion.drag(0, fromMini: true)
+        motion.release(fromMini: true, velocity: 0, cancelled: true)
+        #expect(!motion.mounted)
+        #expect(motion.origin.isEmpty)
+    }
+
+    @Test("Artwork moves independently of the supporting page")
+    func artAlignment() {
+        let bounds = CGRect(x: 0, y: 0, width: 384, height: 848)
+        let album = CGRect(x: 62, y: 125, width: 260, height: 260)
+        let artist = CGRect(x: 0, y: 0, width: 384, height: 389)
+        let start = CGRect(x: 0, y: 232, width: 384, height: 384)
+        for hero in [album, artist] {
+            #expect(ArtworkGeometry.rect(in: bounds, hero: hero, progress: 0) == start)
+            #expect(ArtworkGeometry.rect(in: bounds, hero: hero, progress: 1) == hero)
+        }
+        #expect(ArtworkGeometry.supportingOpacity(0) == 0)
+        #expect(ArtworkGeometry.supportingOpacity(0.5) < 0.5)
+        #expect(ArtworkGeometry.supportingOpacity(1) == 1)
     }
 }

@@ -509,6 +509,7 @@ struct ArtistHero: View {
                 .frame(height: height + stretch)
                 .clipped()
 
+
             // Darkens the lower half so the name reads over any photograph — a white
             // press shot as much as a dark one. Not optional: without it, white type on a
             // bright portrait simply disappears.
@@ -690,12 +691,13 @@ struct ArtistImageView: View {
                         if analysis.topIsBright { ClockVeil() }
                     }
             } else {
-                // Vision needs a few milliseconds. Showing the photo centred meanwhile would
-                // make it jump down once the face is found.
-                wash
+                // Retain the selected portrait while Vision resolves the final crop.
+                Image(uiImage: img).resizable().scaledToFill()
             }
         } else if let img = resolvedImage {
             Image(uiImage: img).resizable().aspectRatio(contentMode: .fill)
+        } else if let coverArt, let thumbnail = ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt) {
+            Image(uiImage: thumbnail).resizable().scaledToFill()
         } else {
             wash
         }

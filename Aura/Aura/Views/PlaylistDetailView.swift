@@ -46,6 +46,7 @@ struct PlaylistDetailView: View {
                         // below the buttons rather than being pushed to mid-screen.
                         headerCover
                         .frame(width: 200, height: 200)
+
                         .coverMenu(cornerRadius: 12, actions: [
                             CoverMenuAction(title: String(localized: "Change Cover Art"), systemImage: "photo") {
                                 showCoverPicker = true

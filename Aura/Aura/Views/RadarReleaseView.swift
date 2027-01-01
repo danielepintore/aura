@@ -115,6 +115,7 @@ struct RadarReleaseView: View {
     private var header: some View {
         DetailHeader {
             CoverArtImage(coverArt: release.largeCover, size: 220, cornerRadius: 12, placeholderName: release.title)
+
                 .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
         } titles: { wide in
             Text(release.title)

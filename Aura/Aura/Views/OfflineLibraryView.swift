@@ -342,6 +342,7 @@ struct OfflineMixDetailView: View {
             OfflinePageHeader(title: mix.title, subtitle: mix.subtitle,
                               songs: mix.songs, source: .mix(id: mix.id, name: mix.title)) {
                 EditorialMixCover(mix: mix, size: 260, cornerRadius: 12)
+
             }
             .clearRow()
             OfflineSongRows(songs: mix.songs, source: .mix(id: mix.id, name: mix.title))
@@ -511,6 +512,7 @@ private struct OfflinePageHeader<Cover: View>: View {
         VStack(spacing: 12) {
             Spacer().frame(height: 0)
             cover()
+
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
             Text(title)
                 .font(.title2.bold())

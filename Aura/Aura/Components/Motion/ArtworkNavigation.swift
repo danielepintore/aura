@@ -43,9 +43,27 @@ private struct ArtworkThumbnail: ViewModifier {
     }
 }
 
+/// Native zoom navigation owns source and destination geometry.
+enum ArtworkGeometry {
+    static func rect(in bounds: CGRect, hero: CGRect, progress: CGFloat) -> CGRect {
+        let side = min(bounds.width, bounds.height)
+        let start = CGRect(x: bounds.midX - side / 2, y: bounds.midY - side / 2,
+                           width: side, height: side)
+        return PlayerGeometry.interpolate(start, hero, progress: progress)
+    }
+
+    static func supportingOpacity(_ progress: CGFloat) -> CGFloat {
+        progress * progress * progress
+    }
+}
+
 private struct ArtworkZoom: ViewModifier {
     let source: Namespace.ID
     @Environment(\.accessibilityReduceMotion) private var reduced
+
+    init(source: Namespace.ID) {
+        self.source = source
+    }
 
     func body(content: Content) -> some View {
         if reduced {
