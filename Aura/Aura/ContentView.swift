@@ -57,7 +57,7 @@ struct ContentView: View {
 
     private var compactMiniPlayerEnabled: Bool {
         if #available(iOS 26.1, *) {
-            return appSettings.compactMiniPlayer && !BottomChrome.isPad
+            return !BottomChrome.isPad
         }
         return false
     }
@@ -115,12 +115,8 @@ struct ContentView: View {
                     .animation(.smooth(duration: 0.35), value: RemoteLink.shared.playingElsewhere?.playing)
 
                 // Above the fetch card, which a stack otherwise draws on top while it leaves.
-                if !compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
-                    MiniPlayerView()
-                        .padding(.bottom, tabBarGap)
-                        .zIndex(1)
-                } else if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
-                    Color.clear.frame(height: appSettings.compactUntilScroll ? 68 : 48)
+                if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                    Color.clear.frame(height: 48)
                 }
             }
             // The keyboard doesn't carry them up over what's being typed for: they stay put
@@ -226,11 +222,8 @@ struct ContentView: View {
 
             VStack(spacing: 0) {
                 Spacer()
-                if !compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
-                    MiniPlayerView()
-                        .padding(.bottom, tabBarGap)
-                } else if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
-                    Color.clear.frame(height: appSettings.compactUntilScroll ? 68 : 48)
+                if compactMiniPlayerEnabled && (audioPlayer.hasQueue || RemoteLink.shared.connected != nil) {
+                    Color.clear.frame(height: 48)
                 }
             }
             .ignoresSafeArea(.keyboard)
