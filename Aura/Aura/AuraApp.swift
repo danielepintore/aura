@@ -53,10 +53,7 @@ struct AuraApp: App {
     @State private var appSettings = AppSettings.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var wasInBackground = false
-    @State private var showSplash = true
-    @State private var showOnboarding = false
-    /// True during first-launch onboarding — keeps ContentView hidden behind splash
-    @State private var isFirstLaunchFlow = !UserDefaults.standard.bool(forKey: "hasCompletedOnboarding")
+    @AppStorage("hasCompletedOnboarding") private var hasCompletedOnboarding = false
 
     init() {
         UIScrollView.appearance().showsVerticalScrollIndicator = false
@@ -65,11 +62,20 @@ struct AuraApp: App {
         WatchLink.shared.start()
     }
 
+    @ViewBuilder
+    private var rootView: some View {
+        if hasCompletedOnboarding {
+            ContentView()
+        } else {
+            OnboardingView { hasCompletedOnboarding = true }
+        }
+    }
+
     var body: some Scene {
         WindowGroup {
             ZStack {
                 OrientationRefresher()
-                ContentView()
+                rootView
                     // An iPad is read from further away: text starts a size up, and a larger
                     // size picked in Settings still wins.
                     .dynamicTypeSize(BottomChrome.isPad ? .xLarge ... .accessibility5 : .xSmall ... .accessibility5)
@@ -120,15 +126,7 @@ struct AuraApp: App {
                         // and re-mounting the window's views under it would close it.
                         if accent != .custom { forceUIKitRefresh() }
                     }
-
-                if showSplash {
-                    SplashScreen()
-                        .transition(.opacity.animation(.easeOut(duration: 0.8)))
-                        .zIndex(1)
-                }
             }
-            // Opens online if the server answers, offline if it doesn't — decided while the
-            // splash is up, so the app usually appears in the right mode from the start.
             .task {
                 await serverManager.settleModeOnOpen()
                 audioPlayer.resumeQueueFromServer()
@@ -155,27 +153,6 @@ struct AuraApp: App {
                 } else {
                     AppLogger.shared.log("🗣 Siri integration disabled: the signing profile has no Siri entitlement")
                 }
-                // Wordmark finishes its entrance at ~1.5s (0.3s delay + 1.2s ease); hold a
-                // beat past that, then fade. 2.5s felt draggy.
-                try? await Task.sleep(for: .seconds(1.8))
-                if isFirstLaunchFlow {
-                    // First launch: show onboarding immediately, keep splash behind it
-                    showOnboarding = true
-                    // Small delay then fade splash so onboarding aurora is seamless
-                    try? await Task.sleep(for: .seconds(0.3))
-                    showSplash = false
-                } else {
-                    showSplash = false
-                }
-            }
-            .fullScreenCover(isPresented: $showOnboarding) {
-                OnboardingView {
-                    UserDefaults.standard.set(true, forKey: "hasCompletedOnboarding")
-                    isFirstLaunchFlow = false
-                }
-                .environment(serverManager)
-                .environment(audioPlayer)
-                .interactiveDismissDisabled() // Prevent swipe-to-dismiss
             }
         }
     }
@@ -226,165 +203,6 @@ struct AuraApp: App {
                 }
             }
         }
-    }
-}
-
-struct SplashScreen: View {
-    @State private var appeared = false
-
-    var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-
-            // Drifting aurora blobs in the icon's pink, deliberately soft: pink is the
-            // icon's ACCENT, never the field. A saturated pink background reads as a
-            // different brand — and it is what the white wordmark would otherwise need.
-            // These sit below the gold originals' opacities for that reason.
-            TimelineView(.animation) { timeline in
-                let t = timeline.date.timeIntervalSinceReferenceDate
-                ZStack {
-                    // Top-left rose glow
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.45, blue: 0.52).opacity(0.60),
-                                    Color(red: 1.0, green: 0.25, blue: 0.31).opacity(0.28),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 20,
-                                endRadius: 220
-                            )
-                        )
-                        .frame(width: 440, height: 440)
-                        .offset(
-                            x: -80 + CGFloat(sin(t * 0.4)) * 30,
-                            y: -200 + CGFloat(cos(t * 0.3)) * 25
-                        )
-                        .scaleEffect(appeared ? 1.15 + CGFloat(sin(t * 0.5)) * 0.05 : 0.6)
-
-                    // Center-right rose glow
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.35, blue: 0.45).opacity(0.46),
-                                    Color(red: 0.95, green: 0.20, blue: 0.35).opacity(0.20),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 30,
-                                endRadius: 200
-                            )
-                        )
-                        .frame(width: 380, height: 380)
-                        .offset(
-                            x: 100 + CGFloat(cos(t * 0.35)) * 25,
-                            y: 50 + CGFloat(sin(t * 0.45)) * 30
-                        )
-                        .scaleEffect(appeared ? 1.1 + CGFloat(cos(t * 0.4)) * 0.05 : 0.6)
-
-                    // Bottom soft blush
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.55, blue: 0.60).opacity(0.34),
-                                    Color(red: 0.90, green: 0.30, blue: 0.40).opacity(0.14),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: 180
-                            )
-                        )
-                        .frame(width: 360, height: 360)
-                        .offset(
-                            x: -40 + CGFloat(sin(t * 0.5)) * 20,
-                            y: 250 + CGFloat(cos(t * 0.35)) * 20
-                        )
-                        .scaleEffect(appeared ? 1.2 + CGFloat(sin(t * 0.3)) * 0.06 : 0.6)
-
-                    // Extra subtle highlight glow — adds depth
-                    Ellipse()
-                        .fill(
-                            RadialGradient(
-                                colors: [
-                                    Color(red: 1.0, green: 0.78, blue: 0.82).opacity(0.20),
-                                    Color.clear
-                                ],
-                                center: .center,
-                                startRadius: 10,
-                                endRadius: 150
-                            )
-                        )
-                        .frame(width: 300, height: 300)
-                        .offset(
-                            x: CGFloat(cos(t * 0.6)) * 60,
-                            y: -50 + CGFloat(sin(t * 0.4)) * 50
-                        )
-                        .scaleEffect(appeared ? 1.0 : 0.4)
-                }
-                .blur(radius: 65)
-            }
-            .animation(.easeOut(duration: 1.8), value: appeared)
-
-            // Film grain overlay
-            GrainOverlay()
-                .opacity(0.08)
-                .blendMode(.overlay)
-                .ignoresSafeArea()
-
-            // "aura" text
-            Text("aura")
-                .font(AppTypography.display(52, relativeTo: .largeTitle))
-                .foregroundStyle(.white)
-                .opacity(appeared ? 1.0 : 0.0)
-                .scaleEffect(appeared ? 1.0 : 0.85)
-                .animation(.easeOut(duration: 1.2).delay(0.3), value: appeared)
-        }
-        .ignoresSafeArea()
-        .onAppear { appeared = true }
-    }
-}
-
-/// Procedural film grain using a Canvas
-struct GrainOverlay: View {
-    @State private var seed: UInt64 = 0
-
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 8.0)) { timeline in
-            Canvas { context, size in
-                let w = Int(size.width)
-                let h = Int(size.height)
-                let step = 4 // pixel step for performance
-                var rng = SplitMix64(state: UInt64(timeline.date.timeIntervalSince1970 * 1000))
-                for y in stride(from: 0, to: h, by: step) {
-                    for x in stride(from: 0, to: w, by: step) {
-                        let brightness = Double(rng.next() % 256) / 255.0
-                        context.fill(
-                            Path(CGRect(x: x, y: y, width: step, height: step)),
-                            with: .color(.white.opacity(brightness))
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Fast PRNG for grain noise
-struct SplitMix64 {
-    var state: UInt64
-
-    mutating func next() -> UInt64 {
-        state &+= 0x9e3779b97f4a7c15
-        var z = state
-        z = (z ^ (z >> 30)) &* 0xbf58476d1ce4e5b9
-        z = (z ^ (z >> 27)) &* 0x94d049bb133111eb
-        z = z ^ (z >> 31)
-        return z
     }
 }
 

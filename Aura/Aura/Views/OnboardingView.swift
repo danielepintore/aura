@@ -1,9 +1,8 @@
 import SwiftUI
 
 struct OnboardingView: View {
-    @Environment(\.dismiss) private var dismiss
     @Environment(ServerManager.self) private var serverManager
-    var onComplete: () -> Void = {}
+    let onComplete: () -> Void
 
     @State private var currentPage = 0
     @State private var appeared = false
@@ -26,12 +25,6 @@ struct OnboardingView: View {
         ZStack {
             // Aurora background — shifts colours per page
             auroraBackground
-                .ignoresSafeArea()
-
-            // Film grain overlay
-            GrainOverlay()
-                .opacity(0.06)
-                .blendMode(.overlay)
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
@@ -497,7 +490,6 @@ struct OnboardingView: View {
                 await MainActor.run {
                     serverManager.addServer(server)
                     onComplete()
-                    dismiss()
                 }
             } else {
                 await MainActor.run {
