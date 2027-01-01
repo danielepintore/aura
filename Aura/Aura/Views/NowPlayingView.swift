@@ -431,6 +431,7 @@ struct NowPlayingView: View {
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { player.isShowingNowPlaying = false }
+                .simultaneousGesture(DragGesture().onEnded(dismissIfSwipedDown))
                 .accessibilityLabel("Close")
                 .accessibilityAddTraits(.isButton)
 
@@ -446,7 +447,7 @@ struct NowPlayingView: View {
             // The small title of the lyrics header lives inside artworkView, underneath the
             // cover — see there for why.
             artworkView(song: song, size: showLyrics ? Self.lyricsArtSize : artSize, heroSize: artSize)
-                .gesture(trackSwipe(width: artSize), isEnabled: !showLyrics)
+                .gesture(artworkSwipe(width: artSize), isEnabled: !showLyrics)
                 .frame(maxWidth: .infinity, alignment: showLyrics ? .leading : .center)
                 // Facing the small title, at the far end of the header.
                 .overlay(alignment: .trailing) {
@@ -848,15 +849,32 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Only the large cover owns track swipes. The gesture state resets on cancellation.
-    private func trackSwipe(width: CGFloat) -> some Gesture {
+    // Let fullScreenCover own the entire transition. A cancelled drag never
+    // changes presentation state or moves the underlying tab stack.
+    private func dismissIfSwipedDown(_ value: DragGesture.Value) {
+        if Self.shouldDismiss(translation: value.translation, projected: value.predictedEndTranslation,
+                              height: containerSize.height) {
+            player.isShowingNowPlaying = false
+        }
+    }
+
+    static func shouldDismiss(translation: CGSize, projected: CGSize, height: CGFloat) -> Bool {
+        translation.height >= 24 && translation.height > abs(translation.width) * 1.25
+            && projected.height >= max(72, height * 0.12)
+            && projected.height > abs(projected.width)
+    }
+
+    private func artworkSwipe(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
             .updating($coverDragOffset) { value, offset, _ in
                 let delta = value.translation
                 offset = !reduced && abs(delta.width) > abs(delta.height) ? delta.width : 0
             }
             .onEnded { value in
-                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                guard abs(value.translation.width) > abs(value.translation.height) else {
+                    dismissIfSwipedDown(value)
+                    return
+                }
                 let threshold = max(44, width * 0.18)
                 if value.translation.width < -threshold || value.predictedEndTranslation.width < -threshold * 2 {
                     player.next()
