@@ -39,6 +39,7 @@ struct NowPlayingView: View {
     @State private var navAlbumId: String?
     @State private var trackedLyricId: UUID?
     @State private var dragOffset: CGFloat = 0
+    @State private var seekBarHitArea: CGRect = .null
     @State private var isUserScrolling = false
     @State private var scrollReturnTask: Task<Void, Never>?
     @State private var previousSongId: String?
@@ -179,13 +180,16 @@ struct NowPlayingView: View {
             .gesture(
                 DragGesture(minimumDistance: 30, coordinateSpace: .global)
                     .onChanged { value in
-                        guard coverDragAxis == .undecided else { return }
+                        guard coverDragAxis == .undecided,
+                              !seekBarHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 0 {
                             dragOffset = value.translation.height
                         }
                     }
                     .onEnded { value in
-                        guard coverDragAxis == .undecided else { return }
+                        // The touch may already have ended in UIKit when SwiftUI gets this callback.
+                        guard coverDragAxis == .undecided,
+                              !seekBarHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 150 || value.predictedEndTranslation.height > 300 {
                             withAnimation(.easeOut(duration: 0.25)) { dragOffset = 1000 }
                             scheduleDragDismiss()
@@ -1489,6 +1493,10 @@ struct NowPlayingView: View {
                 duration: player.duration,
                 accentColor: .white,
                 onSeek: { player.seek(to: $0) },
+                onHitAreaChange: { frame in
+                    // Keep the original bounds as the player slides under the finger.
+                    if dragOffset == 0 { seekBarHitArea = frame }
+                },
                 loading: player.isBuffering
             )
 

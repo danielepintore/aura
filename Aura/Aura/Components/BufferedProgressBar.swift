@@ -15,6 +15,7 @@ struct BufferedProgressBar: View {
     var onBadgeTap: (() -> Void)? = nil
     var onScrubStart: (() -> Void)? = nil
     var onScrubEnd: (() -> Void)? = nil
+    var onHitAreaChange: ((CGRect) -> Void)? = nil
     var enableFineScrubbing = true
     var allowClickToSeek = false
     /// While true (track loading, not started), the track pulses like a skeleton.
@@ -166,6 +167,9 @@ struct BufferedProgressBar: View {
             }
             .frame(height: hitAreaHeight)
             .contentShape(Rectangle())
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                onHitAreaChange?(frame)
+            }
 
             HStack(spacing: 0) {
                 Text(elapsedLabel)
@@ -314,8 +318,7 @@ private struct SeekBarTouchSurface: UIViewRepresentable {
         view.backgroundColor = .clear
         let touch = ImmediateTouchGestureRecognizer(target: context.coordinator,
                                                     action: #selector(Coordinator.handleTouch(_:)))
-        touch.delegate = context.coordinator
-        touch.cancelsTouchesInView = false
+        // Claim the touch before a parent pan can turn fine scrubbing into dismissal.
         touch.delaysTouchesBegan = false
         touch.delaysTouchesEnded = false
         view.addGestureRecognizer(touch)
@@ -328,7 +331,8 @@ private struct SeekBarTouchSurface: UIViewRepresentable {
         context.coordinator.onTouchUp = onTouchUp
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+    @MainActor
+    final class Coordinator: NSObject {
         var onTouchDown: ((CGPoint, CGFloat) -> Void)?
         var onTouchMove: ((CGPoint, CGFloat) -> Void)?
         var onTouchUp: ((CGPoint, CGFloat, Bool) -> Void)?
@@ -343,11 +347,6 @@ private struct SeekBarTouchSurface: UIViewRepresentable {
             case .cancelled, .failed: onTouchUp?(point, view.bounds.width, true)
             default: break
             }
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            true
         }
     }
 
