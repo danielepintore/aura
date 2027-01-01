@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 // MARK: - Buffered Progress Bar
 
@@ -26,6 +29,7 @@ struct BufferedProgressBar: View {
     @State private var scrubTime: TimeInterval = 0
     @State private var scrubDidMove = false
     @State private var anchorX: CGFloat = 0
+    @State private var gestureStartY: CGFloat = 0
     @State private var anchorTime: TimeInterval = 0
     @State private var speedMultiplier: Double = 1
 
@@ -94,6 +98,17 @@ struct BufferedProgressBar: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
+                #if os(iOS)
+                .overlay {
+                    SeekBarTouchSurface(
+                        onTouchDown: { point, width in beginTouch(at: point, width: width) },
+                        onTouchMove: { point, width in updateTouch(at: point, width: width) },
+                        onTouchUp: { point, width, cancelled in
+                            finishTouch(at: point, width: width, cancelled: cancelled)
+                        }
+                    )
+                }
+                #else
                 .highPriorityGesture(
                     DragGesture(minimumDistance: 0)
                         .updating($gestureIsActive) { _, active, _ in active = true }
@@ -121,6 +136,7 @@ struct BufferedProgressBar: View {
                             endScrub()
                         }
                 )
+                #endif
                 #if os(macOS)
                 .onHover { isHovered = $0 }
                 #endif
@@ -197,31 +213,56 @@ struct BufferedProgressBar: View {
     }
 
     private func updateScrub(_ value: DragGesture.Value, width: CGFloat) {
-        let currentX = value.startLocation.x + value.translation.width
+        let point = CGPoint(x: value.startLocation.x + value.translation.width,
+                            y: value.startLocation.y + value.translation.height)
+        if !isScrubbing { beginTouch(at: value.startLocation, width: width) }
+        updateTouch(at: point, width: width)
+    }
 
-        if !isScrubbing {
-            isScrubbing = true
-            scrubTime = safeCurrentTime
-            anchorX = value.startLocation.x
-            anchorTime = safeCurrentTime
-            speedMultiplier = 1
-            scrubDidMove = false
-            onScrubStart?()
-        }
+    private func beginTouch(at point: CGPoint, width: CGFloat) {
+        withAnimation(animation) { isPressing = true }
+        guard safeDuration > 0, width > 0 else { return }
 
-        if abs(value.translation.width) > 0.5 { scrubDidMove = true }
-        let multiplier = enableFineScrubbing ? fineScrubMultiplier(for: abs(value.translation.height)) : 1
+        isScrubbing = true
+        scrubTime = safeCurrentTime
+        anchorX = point.x
+        gestureStartY = point.y
+        anchorTime = safeCurrentTime
+        speedMultiplier = 1
+        scrubDidMove = false
+        onScrubStart?()
+    }
+
+    private func updateTouch(at point: CGPoint, width: CGFloat) {
+        guard isScrubbing, safeDuration > 0, width > 0 else { return }
+        if abs(point.x - (isScrubbing ? anchorX : point.x)) > 0.5 { scrubDidMove = true }
+
+        let multiplier = enableFineScrubbing ? fineScrubMultiplier(for: abs(point.y - gestureStartY)) : 1
         if multiplier != speedMultiplier {
             // Re-anchor at the exact displayed position when a speed tier changes, so crossing
             // a threshold never causes the playhead to jump.
-            anchorX = currentX
+            anchorX = point.x
             anchorTime = scrubTime
             speedMultiplier = multiplier
         }
 
-        let deltaX = currentX - anchorX
+        let deltaX = point.x - anchorX
         let deltaTime = (Double(deltaX / width) * safeDuration) * speedMultiplier
         scrubTime = clamp(anchorTime + deltaTime)
+    }
+
+    private func finishTouch(at point: CGPoint, width: CGFloat, cancelled: Bool) {
+        if !cancelled { updateTouch(at: point, width: width) }
+        if safeDuration > 0 {
+            if !cancelled, allowClickToSeek, !scrubDidMove, width > 0 {
+                scrubTime = clamp(safeDuration * point.x / width)
+                onSeek(scrubTime)
+            } else if scrubDidMove {
+                onSeek(clamp(scrubTime))
+            }
+        }
+        withAnimation(animation) { isPressing = false }
+        endScrub()
     }
 
     private func fineScrubMultiplier(for verticalDistance: CGFloat) -> Double {
@@ -257,3 +298,80 @@ struct BufferedProgressBar: View {
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 }
+
+#if os(iOS)
+/// Transparent hit surface that reports UIKit touch-down immediately, without waiting for a
+/// SwiftUI drag or long-press recognizer to win gesture arbitration.
+private struct SeekBarTouchSurface: UIViewRepresentable {
+    let onTouchDown: (CGPoint, CGFloat) -> Void
+    let onTouchMove: (CGPoint, CGFloat) -> Void
+    let onTouchUp: (CGPoint, CGFloat, Bool) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.backgroundColor = .clear
+        let touch = ImmediateTouchGestureRecognizer(target: context.coordinator,
+                                                    action: #selector(Coordinator.handleTouch(_:)))
+        touch.delegate = context.coordinator
+        touch.cancelsTouchesInView = false
+        touch.delaysTouchesBegan = false
+        touch.delaysTouchesEnded = false
+        view.addGestureRecognizer(touch)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        context.coordinator.onTouchDown = onTouchDown
+        context.coordinator.onTouchMove = onTouchMove
+        context.coordinator.onTouchUp = onTouchUp
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var onTouchDown: ((CGPoint, CGFloat) -> Void)?
+        var onTouchMove: ((CGPoint, CGFloat) -> Void)?
+        var onTouchUp: ((CGPoint, CGFloat, Bool) -> Void)?
+
+        @objc func handleTouch(_ recognizer: ImmediateTouchGestureRecognizer) {
+            guard let view = recognizer.view else { return }
+            let point = recognizer.location(in: view)
+            switch recognizer.state {
+            case .began: onTouchDown?(point, view.bounds.width)
+            case .changed: onTouchMove?(point, view.bounds.width)
+            case .ended: onTouchUp?(point, view.bounds.width, false)
+            case .cancelled, .failed: onTouchUp?(point, view.bounds.width, true)
+            default: break
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                               shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+            true
+        }
+    }
+
+    final class ImmediateTouchGestureRecognizer: UIGestureRecognizer {
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            guard touches.count == 1 else {
+                state = .failed
+                return
+            }
+            state = .began
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+            state = .changed
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+            state = .ended
+        }
+
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+            state = .cancelled
+        }
+
+    }
+}
+#endif
