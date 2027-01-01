@@ -361,10 +361,7 @@ struct PlaylistsView: View {
             }
             .tabRootGlass()
             .refreshable { await refreshTabContent { await loadPlaylists() } }
-            .navigationDestination(for: ArtworkRoute<Playlist>.self) { route in
-                detail(for: route.value.id, preview: route.value).artworkZoom(from: route.source)
-            }
-            .navigationDestination(for: Playlist.self) { detail(for: $0.id) }
+            .navigationDestination(for: Playlist.self) { detail(for: $0.id, preview: $0) }
             .navigationDestination(for: DeepLinkFavorites.self) { _ in
                 SongsListView(title: "Favorite Songs", fetchType: .starred)
             }
@@ -696,10 +693,10 @@ struct PlaylistsView: View {
     }
 
     private func playlistCell(_ playlist: Playlist, isPinned: Bool) -> some View {
-        ArtworkOccurrence { source in
+        Group {
             let select: () -> Void = {
                 if !isSelecting {
-                    navPath.append(ArtworkRoute(value: playlist, source: source))
+                    navPath.append(playlist)
                 } else if selectedPlaylistIds.contains(playlist.id) {
                     selectedPlaylistIds.remove(playlist.id)
                 } else {
@@ -710,7 +707,7 @@ struct PlaylistsView: View {
                 Button(action: select) {
                     playlistItem(playlist, isPinned: isPinned).contentShape(Rectangle())
                 }
-                .buttonStyle(MotionPressStyle())
+                .buttonStyle(.plain)
             } else {
                 // The row already contains a separate pin button.
                 playlistItem(playlist, isPinned: isPinned)
@@ -1001,7 +998,6 @@ struct PlaylistCardView: View {
                 PlaylistCoverView(playlistId: playlist.id, coverArt: playlist.coverArt,
                                   cacheToken: playlist.changed, size: 180 * Pad.scale, cornerRadius: 12,
                                   placeholderName: playlist.name)
-                    .artworkThumbnail()
                 if isPinned {
                     // A quiet badge, not a sticker: in the accent, every pinned cover carried a
                     // bright dot that outshouted the artwork. A small white pin on a dark,

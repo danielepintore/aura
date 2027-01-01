@@ -8,25 +8,11 @@ struct RadarReleaseRows: View {
     /// The ids of the releases the server has whole.
     let held: Set<String>
     /// Opens a release's own page, a level down — for a release of more than one song.
-    #if os(iOS)
-    let open: (ArtworkRoute<RadarRelease>) -> Void
-    #else
     let open: (RadarRelease) -> Void
-    #endif
 
     var body: some View {
         ForEach(releases) { release in
-            Group {
-                #if os(iOS)
-                ArtworkOccurrence { source in
-                    RadarReleaseRow(release: release, isHeld: held.contains(release.id)) {
-                        open(ArtworkRoute(value: release, source: source))
-                    }
-                }
-                #else
-                RadarReleaseRow(release: release, isHeld: held.contains(release.id)) { open(release) }
-                #endif
-            }
+            RadarReleaseRow(release: release, isHeld: held.contains(release.id)) { open(release) }
                 .listRowInsets(EdgeInsets(top: AppSettings.shared.listDensity.verticalPadding, leading: 16,
                                           bottom: AppSettings.shared.listDensity.verticalPadding, trailing: 16))
                 .listRowBackground(Color.clear)
@@ -73,9 +59,6 @@ struct RadarReleaseRow: View {
             // after one failed load, and for a release listed before it had a cover.
             CoverArtImage(coverArt: release.hasCover ? release.cover : nil, size: 50, cornerRadius: 6,
                           placeholderName: release.title, placeholderKind: .album)
-                #if os(iOS)
-                .artworkThumbnail()
-                #endif
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(release.title)

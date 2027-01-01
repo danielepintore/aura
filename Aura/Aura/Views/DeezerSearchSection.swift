@@ -84,12 +84,8 @@ struct DeezerSearchRows: View {
             SearchSectionHeader(title: "Albums on Deezer", hidden: finds.releases.count - collapsedLimit,
                                 isExpanded: showsAllReleases) { showsAllReleases.toggle() }
             ForEach(showsAllReleases ? finds.releases : Array(finds.releases.prefix(collapsedLimit))) { release in
-                ArtworkOccurrence { source in
-                    Button { navPath.append(ArtworkRoute(value: release, source: source)) } label: {
-                        DeezerReleaseRow(release: release)
-                    }
-                }
-                    .buttonStyle(MotionPressStyle())
+                Button { navPath.append(release) } label: { DeezerReleaseRow(release: release) }
+                    .buttonStyle(.plain)
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: density + 2, leading: 16, bottom: density + 2, trailing: 16))
             }
@@ -184,7 +180,6 @@ private struct DeezerReleaseRow: View {
     var body: some View {
         HStack(spacing: 12) {
             CoverArtImage(coverArt: release.cover, size: 44, cornerRadius: 6, placeholderName: release.title)
-                .artworkThumbnail()
             VStack(alignment: .leading, spacing: 2) {
                 Text(release.title).font(.subheadline.weight(.medium)).lineLimit(1)
                 Text("\(release.artist.name) · \(release.typeLabel)")

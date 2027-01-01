@@ -229,9 +229,6 @@ struct PlaylistRowView: View {
             PlaylistCoverView(playlistId: playlist.id, coverArt: playlist.coverArt,
                               cacheToken: playlist.changed, size: 56 * scale, cornerRadius: 8,
                               placeholderName: playlist.name)
-                #if os(iOS)
-                .artworkThumbnail()
-                #endif
             VStack(alignment: .leading, spacing: pad ? 4 : 2) {
                 Text(title ?? playlist.name)
                     .font((pad ? Font.title3 : .subheadline).weight(.medium))

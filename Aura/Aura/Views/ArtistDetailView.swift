@@ -17,7 +17,7 @@ struct ArtistDetailView: View {
     @State private var isLoading = true
     @State private var isStarred = false
     @State private var artistImageURL: URL?
-    @State private var selectedAlbum: ArtworkRoute<Album>?
+    @State private var selectedAlbum: Album?
     @State private var isDownloadingAll = false
     @State private var downloadedAlbumIds: Set<String> = []
     /// What the hero needs from scrolling, and nothing more: the value only changes while
@@ -239,11 +239,12 @@ struct ArtistDetailView: View {
                 .disabled(albums.isEmpty || isDownloadingAll)
             }
         }
-        .navigationDestination(item: $selectedAlbum) { route in
-            AlbumDetailView(albumId: route.value.id, preview: route.value)
-                .artworkZoom(from: route.source)
+        .navigationDestination(item: $selectedAlbum) { album in
+            AlbumDetailView(albumId: album.id, preview: album)
         }
-        .task { await loadArtist() }
+        .task(id: artistId) {
+            if artist?.id != artistId || isLoading { await loadArtist() }
+        }
     }
 
     @ViewBuilder
@@ -257,20 +258,17 @@ struct ArtistDetailView: View {
 
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 170 * Pad.scale), spacing: 16)], spacing: 16) {
             ForEach(albums) { album in
-                ArtworkOccurrence { source in
-                    Button {
-                        selectedAlbum = ArtworkRoute(value: album, source: source)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            CoverArtImage(coverArt: album.coverArt, size: 180 * Pad.scale, cornerRadius: 12)
-                                .artworkThumbnail()
-                            Text(album.name).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
-                            Text(album.year != nil ? String(album.year!) : " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        .frame(width: 180 * Pad.scale)
+                Button {
+                    if selectedAlbum == nil { selectedAlbum = album }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        CoverArtImage(coverArt: album.coverArt, size: 180 * Pad.scale, cornerRadius: 12)
+                        Text(album.name).font(.caption.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
+                        Text(album.year != nil ? String(album.year!) : " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                     }
+                    .frame(width: 180 * Pad.scale)
                 }
-                .buttonStyle(MotionPressStyle())
+                .buttonStyle(.plain)
             }
         }
         .listRowSeparator(.hidden)
@@ -355,6 +353,7 @@ struct ArtistDetailView: View {
                 isLoading = false
             }
         } catch {
+            guard !Task.isCancelled else { return }
             AppLogger.shared.log("❌ Artist load error: \(error.localizedDescription)")
             await MainActor.run { isLoading = false }
         }

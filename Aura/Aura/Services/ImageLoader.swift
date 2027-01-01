@@ -846,8 +846,8 @@ struct CoverArtAsyncImage: View {
 
     /// Try to resolve image from cache immediately (avoids placeholder flash)
     private var resolvedImage: PlatformImage? {
-        if let image { return image }
         guard let coverArt else { return nil }
+        if loadedCoverArt == coverArt, let image { return image }
         if let exact = ArtworkCache.shared.image(for: cacheKey(for: coverArt)) { return exact }
         // Progressive: a small list thumbnail (any cached size) shows instantly,
         // upscaled, until the high-res hero image finishes loading.
@@ -930,7 +930,7 @@ struct CoverArtAsyncImage: View {
             result = await ArtworkCache.shared.fetchImage(coverArt: fb, requestSize: requestSize, key: cacheKey(for: fb))
         }
         guard !Task.isCancelled else { return }
-        // Keep the previous image during loading, never after a failed replacement.
+        // A failed resolution upgrade can still use the current cover's thumbnail.
         image = result ?? ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt)
         loadedCoverArt = coverArt
         loadedSize = result == nil ? 0 : requestSize

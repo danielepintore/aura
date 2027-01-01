@@ -30,7 +30,7 @@ struct ContentView: View {
                 welcomeView
             }
         }
-        .modifier(PlayerTransitionHost(onDismiss: handlePostDismissNavigation))
+        .modifier(NowPlayingPresentation(onDismiss: handlePostDismissNavigation))
         // Online and offline alike, and at launch as well as on coming back to the front.
         .sheet(isPresented: Bindable(SupportPrompt.shared).isShown) { SupportCard() }
         .onChange(of: scenePhase, initial: true) { _, phase in
@@ -69,24 +69,29 @@ struct ContentView: View {
         })
     }
 
-    private var mainContent: some View {
-        ZStack(alignment: .bottom) {
-            TabView(selection: tabSelection) {
-                ForEach(Array(appSettings.tabOrder.enumerated()), id: \.element.id) { index, tab in
-                    Tab(tab.title, systemImage: tab.icon, value: index, role: tab.role) {
-                        tabContent(for: tab)
-                    }
+    private var tabs: some View {
+        TabView(selection: tabSelection) {
+            ForEach(Array(appSettings.tabOrder.enumerated()), id: \.element.id) { index, tab in
+                Tab(tab.title, systemImage: tab.icon, value: index, role: tab.role) {
+                    if appSettings.offlineMode { offlineTabContent(for: tab) }
+                    else { tabContent(for: tab) }
                 }
             }
-            .tint(appSettings.activeTheme.accentColor)
-            .compactMiniPlayer(audioPlayer.hasQueue || RemoteLink.shared.connected != nil, bottomGap: tabBarGap)
-            // Keep list clearance in sync with the cards.
-            .onChange(of: fetchCardInset, initial: true) { _, inset in
-                withAnimation(chromeMotion) { BottomChrome.shared.cardInset = inset }
-            }
-            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.leading > 0 || $0.safeAreaInsets.trailing > 0 } action: {
-                tabBarBeside = $0
-            }
+        }
+        .tint(appSettings.activeTheme.accentColor)
+        .compactMiniPlayer(audioPlayer.hasQueue || RemoteLink.shared.connected != nil, bottomGap: tabBarGap)
+        .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.leading > 0 || $0.safeAreaInsets.trailing > 0 } action: {
+            tabBarBeside = $0
+        }
+    }
+
+    private var mainContent: some View {
+        ZStack(alignment: .bottom) {
+            tabs
+                // Keep list clearance in sync with the cards.
+                .onChange(of: fetchCardInset, initial: true) { _, inset in
+                    withAnimation(chromeMotion) { BottomChrome.shared.cardInset = inset }
+                }
 
             VStack(spacing: 0) {
                 Spacer()
@@ -112,7 +117,7 @@ struct ContentView: View {
 
                 // Above the fetch card, which a stack otherwise draws on top while it leaves.
                 if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
-                    Color.clear.frame(height: 48)
+                    Color.clear.frame(height: 48).allowsHitTesting(false)
                 }
             }
             // The keyboard doesn't carry them up over what's being typed for: they stay put
@@ -149,7 +154,7 @@ struct ContentView: View {
             switchToPlaylistsTab()
         }
         .onChange(of: audioPlayer.pendingRadioOpen) { _, newValue in
-            if newValue {
+            if newValue && !audioPlayer.isShowingNowPlaying {
                 handlePostDismissNavigation()
             }
         }
@@ -197,26 +202,7 @@ struct ContentView: View {
     /// iPhone holds, with the mini player and Now Playing where they always are.
     private var offlineContent: some View {
         ZStack(alignment: .bottom) {
-            TabView(selection: tabSelection) {
-                ForEach(Array(appSettings.tabOrder.enumerated()), id: \.element.id) { index, tab in
-                    Tab(tab.title, systemImage: tab.icon, value: index, role: tab.role) {
-                        offlineTabContent(for: tab)
-                    }
-                }
-            }
-            .tint(appSettings.activeTheme.accentColor)
-            .compactMiniPlayer(audioPlayer.hasQueue || RemoteLink.shared.connected != nil, bottomGap: tabBarGap)
-
-            VStack(spacing: 0) {
-                Spacer()
-                if audioPlayer.hasQueue || RemoteLink.shared.connected != nil {
-                    Color.clear.frame(height: 48)
-                }
-            }
-            .ignoresSafeArea(.keyboard)
-            .opacity(keyboardVisible ? 0 : 1)
-            .allowsHitTesting(!keyboardVisible)
-
+            tabs
             ToastOverlay()
         }
         // Now Playing's links open in the tab that holds them, as online.

@@ -130,10 +130,9 @@ struct HomeView: View {
             .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $addingToPlaylist) { AddToPlaylistView(song: $0) }
-            .artworkDestinations()
             .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id, preview: $0) }
             .navigationDestination(for: Artist.self) { ArtistDetailView(artistId: $0.id, artistName: $0.name, coverArt: $0.coverArt) }
-            .navigationDestination(for: Playlist.self) { PlaylistDetailView(playlistId: $0.id) }
+            .navigationDestination(for: Playlist.self) { PlaylistDetailView(playlistId: $0.id, preview: $0) }
             .navigationDestination(for: Mix.self) { MixDetailView(mix: $0) }
             .navigationDestination(for: HomeRoute.self) { route in
                 switch route {
@@ -442,11 +441,10 @@ struct HomeView: View {
                         } else {
                         // The cover already prints the mix's name, so no caption beneath it:
                         // the shelf reads as a row of covers, not covers plus their labels.
-                        ArtworkLink(value: mix) {
+                        NavigationLink(value: mix) {
                             EditorialMixCover(mix: mix, size: coverSize, cornerRadius: Self.coverRadius)
-                                .artworkThumbnail()
                         }
-                        .buttonStyle(MotionPressStyle())
+                        .buttonStyle(.plain)
                         .contextMenu { mixMenu(mix) }
                         .accessibilityLabel(Text("\(mix.title), \(mix.subtitle)"))
                         }

@@ -94,8 +94,8 @@ struct OfflineHomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 14) {
                         ForEach(mixes) { mix in
-                            OfflineArtworkLink(page: .mix(mix.id)) {
-                                EditorialMixCover(mix: mix, size: 150, cornerRadius: 12).artworkThumbnail()
+                            NavigationLink(value: OfflineRoute.mix(mix.id)) {
+                                EditorialMixCover(mix: mix, size: 150, cornerRadius: 12)
                             }
                             .buttonStyle(.plain)
                             .accessibilityLabel(Text("\(mix.title), \(mix.subtitle)"))
@@ -129,10 +129,10 @@ struct OfflineHomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 12) {
                         ForEach(playlists, id: \.snapshot.id) { item in
-                            OfflineArtworkLink(page: .playlist(item.snapshot.id)) {
+                            NavigationLink(value: OfflineRoute.playlist(item.snapshot.id)) {
                                 VStack(alignment: .leading, spacing: 4) {
                                     PlaylistCoverView(playlistId: item.snapshot.id, coverArt: item.snapshot.coverArt,
-                                                      size: 150, cornerRadius: 10, placeholderName: item.snapshot.name).artworkThumbnail()
+                                                      size: 150, cornerRadius: 10, placeholderName: item.snapshot.name)
                                     Text(item.snapshot.name)
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.primary)
@@ -176,11 +176,11 @@ struct OfflineHomeView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 16) {
                         ForEach(artists) { artist in
-                            OfflineArtworkLink(page: .artist(artist.id)) {
+                            NavigationLink(value: OfflineRoute.artist(artist.id)) {
                                 VStack(spacing: 8) {
                                     CoverArtImage(coverArt: artist.coverArt, size: Self.artistCircle,
                                                   cornerRadius: Self.artistCircle / 2,
-                                                  placeholderName: artist.name, placeholderKind: .artist).artworkThumbnail()
+                                                  placeholderName: artist.name, placeholderKind: .artist)
                                     Text(artist.name)
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.primary)
@@ -309,10 +309,10 @@ struct OfflineSearchView: View {
         if !artists.isEmpty {
             sectionTitle("Artists")
             ForEach(artists.prefix(Self.sectionLimit)) { artist in
-                OfflineArtworkLink(page: .artist(artist.id)) {
+                NavigationLink(value: OfflineRoute.artist(artist.id)) {
                     OfflineRow(title: artist.name, detail: OfflineLibraryView.count(artist.songs.count, "song")) {
                         CoverArtImage(coverArt: artist.coverArt, size: 56, cornerRadius: 28,
-                                      placeholderName: artist.name, placeholderKind: .artist).artworkThumbnail()
+                                      placeholderName: artist.name, placeholderKind: .artist)
                     }
                 }
                 .offlineRowStyle()
@@ -321,10 +321,10 @@ struct OfflineSearchView: View {
         if !albums.isEmpty {
             sectionTitle("Albums")
             ForEach(albums.prefix(Self.sectionLimit)) { album in
-                OfflineArtworkLink(page: .album(album.id)) {
+                NavigationLink(value: OfflineRoute.album(album.id)) {
                     OfflineRow(title: album.name, detail: album.artist) {
                         CoverArtImage(coverArt: album.coverArt, size: 56, cornerRadius: 8,
-                                      placeholderName: album.name, placeholderKind: .album).artworkThumbnail()
+                                      placeholderName: album.name, placeholderKind: .album)
                     }
                 }
                 .offlineRowStyle()

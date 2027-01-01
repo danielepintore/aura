@@ -12,7 +12,7 @@ struct MixDetailView: View {
     @State private var tint: UIColor?
     @State private var radarService = RadarService.shared
     /// A radar release opened on its own page.
-    @State private var openedRelease: ArtworkRoute<RadarRelease>?
+    @State private var openedRelease: RadarRelease?
 
     /// The radar keeps changing while its page is open — a release lands on the server, the
     /// day's catalogue comes in — so it is read live rather than from the value pushed.
@@ -28,7 +28,6 @@ struct MixDetailView: View {
                 // Cover + name + description sit at the top; the track list follows
                 // directly below the buttons, so hiding Save just lifts the list.
                 EditorialMixCover(mix: shown, size: 200)
-
                     .shadow(color: .black.opacity(0.25), radius: 12, y: 6)
             } titles: { wide in
                 Text(shown.title).font(wide ? .title.bold() : .title2.bold())
@@ -113,9 +112,7 @@ struct MixDetailView: View {
         // Title is shown under the cover already — keep the nav bar title empty to avoid a duplicate.
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
-        .navigationDestination(item: $openedRelease) { route in
-            RadarReleaseView(release: route.value).artworkZoom(from: route.source)
-        }
+        .navigationDestination(item: $openedRelease) { RadarReleaseView(release: $0) }
         .refreshable {
             guard mix.kind == .radar else { return }
             await radarService.refreshIfNeeded(force: true)

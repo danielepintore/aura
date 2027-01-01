@@ -15,7 +15,6 @@ struct BufferedProgressBar: View {
     var onBadgeTap: (() -> Void)? = nil
     var onScrubStart: (() -> Void)? = nil
     var onScrubEnd: (() -> Void)? = nil
-    var onHitAreaChange: ((CGRect) -> Void)? = nil
     var enableFineScrubbing = true
     var allowClickToSeek = false
     /// While true (track loading, not started), the track pulses like a skeleton.
@@ -171,9 +170,6 @@ struct BufferedProgressBar: View {
             }
             .frame(height: hitAreaHeight)
             .contentShape(Rectangle())
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                onHitAreaChange?(frame)
-            }
 
             if !isVolume { timeLabels }
         }

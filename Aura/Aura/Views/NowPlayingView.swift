@@ -3,13 +3,21 @@ import AVKit
 import AVFoundation
 import Combine
 
+struct NowPlayingContainer: View {
+    var body: some View {
+        // Read the presenting window's insets before the canvas extends under the bars.
+        GeometryReader { container in
+            NowPlayingView(containerSize: container.size, insets: container.safeAreaInsets)
+        }
+    }
+}
+
 struct NowPlayingView: View {
+    let containerSize: CGSize
+    let insets: EdgeInsets
     @Environment(AudioPlayer.self) private var player
-    @Environment(PlayerTransitionCoordinator.self) private var motion
+    @Environment(PlayerLinks.self) private var links
     @Environment(\.accessibilityReduceMotion) private var reduced
-    @GestureState private var dragging = false
-    @State private var artworkHitArea = CGRect.null
-    @State private var scrollHitArea = CGRect.null
     @State private var appSettings = AppSettings.shared
     @AppStorage(PlayerButton.key) private var playerButtons = ""
     @State private var serverManager = ServerManager.shared
@@ -32,8 +40,6 @@ struct NowPlayingView: View {
     /// a deeper veil for light ones.
     @State private var backdropTone = BackdropTone.plain
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
-    @State private var screenWidth: CGFloat = 0
-    @State private var screenHeight: CGFloat = 0
     @State private var showClockMode = false
     @State private var clockOrientation: UIDeviceOrientation = .landscapeLeft
     /// Closed by hand while still on its side: it stays closed until the phone is upright
@@ -43,15 +49,13 @@ struct NowPlayingView: View {
     @State private var showEqualizer = false
     @State private var navAlbumId: String?
     @State private var trackedLyricId: UUID?
-    @State private var volumeHitArea: CGRect = .null
-    @State private var seekBarHitArea: CGRect = .null
     @State private var isUserScrolling = false
     @State private var scrollReturnTask: Task<Void, Never>?
     @State private var previousSongId: String?
-    @State private var coverDragOffset: CGFloat = 0
+    @GestureState(resetTransaction: Transaction(animation: AppMotion.recovery))
+    private var coverDragOffset: CGFloat = 0
     @State private var showSleepTimerSheet = false
     @State private var selectedSleepMinutes: Int = 15
-    @State private var coverDragAxis: CoverDragAxis = .undecided
     @State private var showCredits = false
     /// Setting up a Gemini key, from the translate button.
     @State private var showTranslationSetup = false
@@ -89,8 +93,6 @@ struct NowPlayingView: View {
     private static let lyricsArtSize: CGFloat = 44
     private static let lyricsTitleGap: CGFloat = 12
 
-    private enum CoverDragAxis { case undecided, horizontal, vertical, ignored }
-
     private var accentColor: Color { appSettings.activeTheme.accentColor }
     private var layoutMotion: Animation? { reduced ? nil : AppMotion.layout }
 
@@ -99,24 +101,8 @@ struct NowPlayingView: View {
         appSettings.offlineMode || !serverManager.hasNetwork
     }
 
-    /// The sides' safe insets: the folded Duo keeps its status bar in a column on one side.
-    private var safeSides: UIEdgeInsets {
-        UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first?.windows.first(where: { $0.isKeyWindow })?.safeAreaInsets ?? .zero
-    }
-
-    private var safeTop: CGFloat {
-        (UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first?.windows.first(where: { $0.isKeyWindow })?.safeAreaInsets.top) ?? 59
-    }
-
-    private var safeBottom: CGFloat {
-        (UIApplication.shared.connectedScenes
-            .compactMap { $0 as? UIWindowScene }
-            .first?.windows.first(where: { $0.isKeyWindow })?.safeAreaInsets.bottom) ?? 34
-    }
+    private var safeTop: CGFloat { insets.top }
+    private var safeBottom: CGFloat { insets.bottom }
 
     var body: some View {
         NavigationStack {
@@ -133,7 +119,6 @@ struct NowPlayingView: View {
                                 Group {
                                     if queueBeside { besideQueueList } else { besideLyrics }
                                 }
-                                .playerSecondary()
                                 .transition(.opacity)
                                 .frame(maxWidth: Self.lyricsColumnWidth)
                                     .frame(maxWidth: .infinity)
@@ -141,12 +126,11 @@ struct NowPlayingView: View {
                         } else {
                             // Centred between the side insets, clear of a side status bar.
                             fittedPlayer(song: song, size: geo.size)
-                                .padding(.leading, safeSides.left)
-                                .padding(.trailing, safeSides.right)
+                                .padding(.leading, insets.leading)
+                                .padding(.trailing, insets.trailing)
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height, alignment: .center)
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { screenWidth = $0.width; screenHeight = $0.height }
                     // Under the action row, in the room it leaves above the home indicator.
                     .overlay(alignment: .bottom) {
                         if let band = RemoteLink.shared.bandText {
@@ -162,12 +146,6 @@ struct NowPlayingView: View {
             .ignoresSafeArea()
             .toolbar(.hidden, for: .navigationBar)
             .toolbarBackground(.hidden, for: .navigationBar)
-            .simultaneousGesture(playerDrag)
-            .onChange(of: dragging) { _, active in
-                guard !active else { return }
-                motion.release(fromMini: false, velocity: 0, cancelled: true)
-                resetDrag()
-            }
             .accessibilityAction(.escape) { player.isShowingNowPlaying = false }
             .navigationDestination(item: $navAlbumId) { albumId in
                 AlbumDetailView(albumId: albumId)
@@ -274,18 +252,17 @@ struct NowPlayingView: View {
             if let savedId = existingRadioPlaylistId {
                 // Saved playlist on server
                 Button("View Saved Playlist") {
-                    motion.dismiss(player) { $0.pendingPlaylistId = savedId }
+                    links.dismiss(player) { $0.pendingPlaylistId = savedId }
                 }
             } else {
                 // In-memory radio
                 Button("View Existing Radio") {
-                    motion.dismiss(player) { $0.pendingRadioOpen = true }
+                    links.dismiss(player) { $0.pendingRadioOpen = true }
                 }
             }
             Button("Generate New Radio") {
                 if let current = player.currentSong {
-                    player.startRadioFromSong(current)
-                    player.isShowingNowPlaying = false
+                    links.dismiss(player) { $0.startRadioFromSong(current) }
                 }
             }
             Button("Cancel", role: .cancel) { }
@@ -328,7 +305,8 @@ struct NowPlayingView: View {
     /// An iPad upright keeps the single view, the queue and lyrics in the artwork's place as on
     /// a phone; on its side it splits like the Duo.
     private var lyricsBeside: Bool {
-        (!BottomChrome.isPad || screenWidth > screenHeight) && horizontalSizeClass == .regular && screenWidth >= Self.columnWidth + Self.minLyricsWidth
+        (!BottomChrome.isPad || containerSize.width > containerSize.height)
+            && horizontalSizeClass == .regular && containerSize.width >= Self.columnWidth + Self.minLyricsWidth
     }
 
     /// The queue stands beside the player when asked for, or when the song has no lyrics.
@@ -407,7 +385,7 @@ struct NowPlayingView: View {
             .mask(queueFootFade)
             .padding(.leading, 8)
             // The open Duo keeps its clock and Wi-Fi in a column at the right edge: stop short of it.
-            .padding(.trailing, max(horizontalPadding, safeSides.right + 8))
+            .padding(.trailing, max(horizontalPadding, insets.trailing + 8))
             .padding(.top, max(safeTop, 20) + 6)
             .padding(.bottom, 20)
     }
@@ -430,7 +408,7 @@ struct NowPlayingView: View {
         let minimumTransportWidth: CGFloat = 4 * 44 + 64
         let scale = max(0.1, min(preferredScale, safeHeight / (fixedHeight + minimumGaps + minimumTransportWidth)))
         let height = size.height / scale
-        let room = lyricsBeside ? size.width / 2 : max(0, size.width - safeSides.left - safeSides.right)
+        let room = lyricsBeside ? size.width / 2 : max(0, size.width - insets.leading - insets.trailing)
         let column = BottomChrome.isPad ? max(Self.columnWidth, Self.columnWidth * height / Self.phoneSize.height) : Self.columnWidth
         let width = min(room / scale, column)
         let remaining = safeHeight / scale - fixedHeight
@@ -451,9 +429,9 @@ struct NowPlayingView: View {
             Capsule()
                 .fill(.white.opacity(0.45))
                 .frame(width: 38, height: 5)
-                .playerSecondary()
                 .padding(.top, 6)
                 .padding(.bottom, gap)
+                .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture { player.isShowingNowPlaying = false }
                 .accessibilityLabel("Close")
@@ -471,6 +449,7 @@ struct NowPlayingView: View {
             // The small title of the lyrics header lives inside artworkView, underneath the
             // cover — see there for why.
             artworkView(song: song, size: showLyrics ? Self.lyricsArtSize : artSize, heroSize: artSize)
+                .gesture(trackSwipe(width: artSize), isEnabled: !showLyrics)
                 .frame(maxWidth: .infinity, alignment: showLyrics ? .leading : .center)
                 // Facing the small title, at the far end of the header.
                 .overlay(alignment: .trailing) {
@@ -480,14 +459,12 @@ struct NowPlayingView: View {
                             songActions(song)
                         }
                         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
-                        .playerSecondary()
                         .transition(.opacity)
                     }
                 }
                 .padding(.horizontal, inset)
                 .padding(.bottom, showLyrics ? 14 : 0)
                 .offset(x: showLyrics ? 0 : coverDragOffset)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { artworkHitArea = $0 }
                 // In front of the queue or lyrics while it shrinks over where they land.
                 .zIndex(1)
 
@@ -495,8 +472,6 @@ struct NowPlayingView: View {
                 Group {
                     if queueInline { inlineQueueList } else { fadedLyrics }
                 }
-                .playerSecondary()
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { scrollHitArea = $0 }
                 .transition(.opacity)
             }
 
@@ -508,7 +483,7 @@ struct NowPlayingView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     if let albumId = song.albumId {
                         Button {
-                            motion.dismiss(player) { $0.pendingAlbumId = albumId }
+                            links.dismiss(player) { $0.pendingAlbumId = albumId }
                         } label: {
                             MarqueeText(text: displayTitle(for: song),
                                         font: .title2.bold(),
@@ -528,7 +503,7 @@ struct NowPlayingView: View {
                         foregroundStyle: AnyShapeStyle(.white.opacity(0.7)),
                         tappableStyle: AnyShapeStyle(.white.opacity(0.7)),
                         onNavigate: { artistId in
-                            motion.dismiss(player) { $0.pendingArtistId = artistId }
+                            links.dismiss(player) { $0.pendingArtistId = artistId }
                         },
                         scrolls: true,
                         scrollsNow: !showLyrics
@@ -539,8 +514,7 @@ struct NowPlayingView: View {
                 .id(song.id)
                 .transition(.opacity)
                 .animation(AppMotion.content, value: song.id)
-                .expandedFrame(.title, active: !showLyrics)
-                if !showLyrics { songActions(song).playerSecondary() }
+                if !showLyrics { songActions(song) }
             }
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
@@ -585,7 +559,6 @@ struct NowPlayingView: View {
                 }
             }
             .frame(height: 44)
-            .playerSecondary()
             .padding(.top, gap)
         }
         .frame(width: w)
@@ -792,7 +765,6 @@ struct NowPlayingView: View {
                         radius: showLyrics ? 6 : 20,
                         y: showLyrics ? 3 : 10)
         }
-        .expandedFrame(.artwork)
         // The lyrics header's title, drawn BEHIND the cover and pinned from its first frame
         // to where it ends up. The cover's top-left corner never moves — it shrinks into
         // it — so while the cover is large this spot is under it, and as the cover
@@ -811,7 +783,6 @@ struct NowPlayingView: View {
                     .frame(width: max(0, heroSize - Self.lyricsArtSize - Self.lyricsTitleGap
                                           - headerActionsWidth - 8),
                            height: Self.lyricsArtSize, alignment: .leading)
-                    .expandedFrame(.title)
                     .padding(.leading, Self.lyricsArtSize + Self.lyricsTitleGap)
                     .transition(UncoveredByArtwork(coveredEdge: heroSize,
                                                    uncoveredEdge: Self.lyricsArtSize))
@@ -880,56 +851,22 @@ struct NowPlayingView: View {
         }
     }
 
-    /// Decide an axis once. Sliders and scrolling content own their touches.
-    private var playerDrag: some Gesture {
+    /// Only the large cover owns track swipes. The gesture state resets on cancellation.
+    private func trackSwipe(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 10, coordinateSpace: .global)
-            .updating($dragging) { _, active, _ in active = true }
-            .onChanged { value in
-                if coverDragAxis == .undecided {
-                    let point = value.startLocation
-                    if seekBarHitArea.contains(point) || volumeHitArea.contains(point)
-                        || (showLyrics && scrollHitArea.contains(point))
-                        || (lyricsBeside && point.x > artworkHitArea.maxX) {
-                        coverDragAxis = .ignored
-                    } else if abs(value.translation.width) > abs(value.translation.height) {
-                        coverDragAxis = !showLyrics && artworkHitArea.contains(point) ? .horizontal : .ignored
-                    } else {
-                        coverDragAxis = value.translation.height > 0 || motion.progress < 1 ? .vertical : .ignored
-                    }
-                }
-                switch coverDragAxis {
-                case .horizontal:
-                    if !reduced { coverDragOffset = value.translation.width }
-                case .vertical:
-                    motion.drag(value.translation.height, fromMini: false)
-                default:
-                    break
-                }
+            .updating($coverDragOffset) { value, offset, _ in
+                let delta = value.translation
+                offset = !reduced && abs(delta.width) > abs(delta.height) ? delta.width : 0
             }
             .onEnded { value in
-                switch coverDragAxis {
-                case .horizontal:
-                    let threshold = max(44, artworkHitArea.width * 0.18)
-                    if value.translation.width < -threshold || value.predictedEndTranslation.width < -threshold * 2 {
-                        player.next()
-                    } else if value.translation.width > threshold || value.predictedEndTranslation.width > threshold * 2 {
-                        player.previous(restartsFirst: false)
-                    }
-                case .vertical:
-                    motion.release(fromMini: false, velocity: value.velocity.height)
-                    if motion.wantsExpansion { player.isShowingNowPlaying = true }
-                default:
-                    break
+                guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                let threshold = max(44, width * 0.18)
+                if value.translation.width < -threshold || value.predictedEndTranslation.width < -threshold * 2 {
+                    player.next()
+                } else if value.translation.width > threshold || value.predictedEndTranslation.width > threshold * 2 {
+                    player.previous(restartsFirst: false)
                 }
-                resetDrag()
             }
-    }
-
-    private func resetDrag() {
-        coverDragAxis = .undecided
-        if coverDragOffset != 0 {
-            withAnimation(reduced ? nil : AppMotion.recovery) { coverDragOffset = 0 }
-        }
     }
 
     /// One size for every line, deliberately.
@@ -992,20 +929,20 @@ struct NowPlayingView: View {
         case .album(let id, _):
             navAlbumId = id
         case .artist(let id, _):
-            motion.dismiss(player) { $0.pendingArtistId = id }
+            links.dismiss(player) { $0.pendingArtistId = id }
         case .playlist(let id, _):
-            motion.dismiss(player) { $0.pendingPlaylistId = id }
+            links.dismiss(player) { $0.pendingPlaylistId = id }
         case .mix(let id, _):
-            motion.dismiss(player) { $0.pendingMixId = id }
+            links.dismiss(player) { $0.pendingMixId = id }
         case .wrapped(let period):
-            motion.dismiss(player) { $0.pendingWrappedPeriod = period }
+            links.dismiss(player) { $0.pendingWrappedPeriod = period }
         case .radio(let name):
             // ContentView consumes the radio request after presentation completes.
             if player.radioPlaylistName == name {
-                motion.dismiss(player) { $0.pendingRadioOpen = true }
+                links.dismiss(player) { $0.pendingRadioOpen = true }
             } else {
                 // In-memory radio was overwritten — search for saved playlist with this name
-                motion.dismiss(player) { player in
+                links.dismiss(player) { player in
                     Task { @MainActor in
                         if let server = ServerManager.shared.currentServer,
                            let playlists = try? await SubsonicClient.shared.getPlaylists(server: server),
@@ -1018,13 +955,13 @@ struct NowPlayingView: View {
                 }
             }
         case .favorites:
-            motion.dismiss(player) { $0.pendingFavoritesOpen = true }
+            links.dismiss(player) { $0.pendingFavoritesOpen = true }
         case .genre(let name):
-            motion.dismiss(player) { $0.pendingGenreName = name }
+            links.dismiss(player) { $0.pendingGenreName = name }
         case .recentlyPlayed:
-            motion.dismiss(player) { $0.pendingRecentlyPlayedOpen = true }
+            links.dismiss(player) { $0.pendingRecentlyPlayedOpen = true }
         case .frequentlyPlayed:
-            motion.dismiss(player) { $0.pendingFrequentlyPlayedOpen = true }
+            links.dismiss(player) { $0.pendingFrequentlyPlayedOpen = true }
         case .queue, .autoplay:
             showQueue()
         case .search, .songs, .unknown:
@@ -1037,8 +974,7 @@ struct NowPlayingView: View {
     /// Check server-side playlists for an existing saved radio matching this song
     private func checkForSavedRadio(song: Song) async {
         guard let server = ServerManager.shared.currentServer else {
-            player.startRadioFromSong(song)
-            player.isShowingNowPlaying = false
+            links.dismiss(player) { $0.startRadioFromSong(song) }
             return
         }
         let radioName = "Radio: \(song.title)"
@@ -1054,15 +990,13 @@ struct NowPlayingView: View {
             } else {
                 // No saved radio — create a new one
                 await MainActor.run {
-                    player.startRadioFromSong(song)
-                    player.isShowingNowPlaying = false
+                    links.dismiss(player) { $0.startRadioFromSong(song) }
                 }
             }
         } catch {
             // Network error — just create the radio
             await MainActor.run {
-                player.startRadioFromSong(song)
-                player.isShowingNowPlaying = false
+                links.dismiss(player) { $0.startRadioFromSong(song) }
             }
         }
     }
@@ -1279,12 +1213,8 @@ struct NowPlayingView: View {
                 duration: player.duration,
                 accentColor: .white,
                 onSeek: { player.seek(to: $0) },
-                onHitAreaChange: { frame in
-                    seekBarHitArea = frame
-                },
                 loading: player.isBuffering
             )
-            .playerSecondary()
 
             HStack(spacing: 0) {
                 Button { player.toggleShuffle() } label: {
@@ -1294,7 +1224,6 @@ struct NowPlayingView: View {
                         .animation(AppMotion.content, value: player.isShuffled)
                 }
                 .accessibilityLabel("Shuffle \(player.isShuffled ? "on" : "off")")
-                .playerSecondary()
                 Spacer(minLength: 0)
                 Button {
                     player.previous()
@@ -1303,13 +1232,11 @@ struct NowPlayingView: View {
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Previous track")
-                .playerSecondary()
                 Spacer(minLength: 0)
                 Button { player.togglePlayPause() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 50)).foregroundStyle(.white)
                         .playbackSymbol(player.isPlaying)
-                        .expandedFrame(.play)
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
                 Spacer(minLength: 0)
@@ -1317,7 +1244,6 @@ struct NowPlayingView: View {
                     player.next()
                 } label: {
                     Image(systemName: "forward.fill").font(.title).foregroundStyle(.white)
-                        .expandedFrame(.next)
                         .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Next track")
@@ -1329,21 +1255,17 @@ struct NowPlayingView: View {
                         .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.7) : accentColor)
                 }
                 .accessibilityLabel("Repeat \(player.repeatMode == .off ? "off" : player.repeatMode == .all ? "all" : "one")")
-                .playerSecondary()
             }
             .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .padding(.vertical, gap)
 
             HStack(spacing: 12) {
                 Image(systemName: "speaker.fill").accessibilityHidden(true)
-                PlayerVolumeBar { frame in
-                    volumeHitArea = frame
-                }
+                PlayerVolumeBar()
                 Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
             }
             .font(.subheadline)
             .foregroundStyle(.white.opacity(0.75))
-            .playerSecondary()
         }
     }
 
@@ -1584,14 +1506,12 @@ struct NowPlayingView: View {
                         .overlay(Color.black.opacity(backdropTone.veil))
                         .drawingGroup()
                         .id(ObjectIdentifier(img))
-                        .playerSecondary()
                         .transition(.opacity)
                     // If cover is too dark, blend in the most vibrant color
                     if let vibrant = backdropTone.vibrant {
                         LinearGradient(colors: [vibrant.opacity(0.5), vibrant.opacity(0.15)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing)
                             .blendMode(.screen)
-                            .playerSecondary()
                     }
                 }
             }
@@ -1599,8 +1519,8 @@ struct NowPlayingView: View {
                 LinearGradient(colors: [.clear, .black.opacity(0.12), .black.opacity(0.36)],
                                startPoint: .top, endPoint: .bottom)
             }
-            .ignoresSafeArea(.all)
-            .task(id: song.coverArt ?? song.albumId) {
+            .clipped()
+            .task(id: [song.coverArt, song.albumId]) {
                 await loadBackgroundImage(for: song)
             }
     }
@@ -1648,9 +1568,7 @@ struct NowPlayingView: View {
         let tone = await Self.backdropTone(of: image)
         // A fast skip may have replaced this cover during the colour analysis.
         guard !Task.isCancelled else { return }
-        // Presentation already drives the backdrop's opacity. Only a track
-        // replacement in the settled player needs its own crossfade.
-        let crossfade = motion.progress == 1 && backgroundImage != nil
+        let crossfade = backgroundImage != nil
         withAnimation(crossfade ? (reduced ? AppMotion.content : AppMotion.background) : nil) {
             backgroundImage = image
             backdropTone = tone
@@ -1763,7 +1681,6 @@ private struct UncoveredByArtwork: Transition {
 private struct PlayerVolumeBar: View {
     @Environment(AudioPlayer.self) private var player
     @State private var systemVolume = Double(AVAudioSession.sharedInstance().outputVolume)
-    let onHitAreaChange: (CGRect) -> Void
 
     var body: some View {
         let local = RemoteLink.shared.connected == nil
@@ -1777,7 +1694,6 @@ private struct PlayerVolumeBar: View {
                     player.volume = level
                 }
             },
-            onHitAreaChange: onHitAreaChange,
             isVolume: true
         )
         .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume)
@@ -1792,7 +1708,7 @@ private struct PlayerVolumeBar: View {
 /// elapsed time moves, and a fresh row every second made an open menu blink. Its own
 /// reads of the player still refresh it; the bindings always point at the same state.
 struct SongActionsRow: View, Equatable {
-    @Environment(PlayerTransitionCoordinator.self) private var motion
+    @Environment(PlayerLinks.self) private var links
     static func == (a: Self, b: Self) -> Bool {
         a.song == b.song && a.showLyrics == b.showLyrics && a.accentColor == b.accentColor
             && a.radioUnavailable == b.radioUnavailable
@@ -1877,14 +1793,14 @@ struct SongActionsRow: View, Equatable {
                     }
                     if let albumId = song.albumId {
                         Button {
-                            motion.dismiss(player) { $0.pendingAlbumId = albumId }
+                            links.dismiss(player) { $0.pendingAlbumId = albumId }
                         } label: {
                             Label("Go to Album", systemImage: "square.stack")
                         }
                     }
                     if let artistId = song.artistId {
                         Button {
-                            motion.dismiss(player) { $0.pendingArtistId = artistId }
+                            links.dismiss(player) { $0.pendingArtistId = artistId }
                         } label: {
                             Label("Go to Artist", systemImage: "person")
                         }

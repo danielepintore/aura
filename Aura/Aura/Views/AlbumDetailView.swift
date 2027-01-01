@@ -4,21 +4,23 @@ import SwiftUI
 struct AlbumCanvas: View {
     let coverArt: String?
     var fallbackCoverArt: String? = nil
-    @State private var tint: UIColor?
+    @State private var tint: (key: String, color: UIColor)?
+    @Environment(\.accessibilityReduceMotion) private var reduced
 
     var body: some View {
-        let cached = coverArt.flatMap(PageTint.cached)
-        let color = (cached ?? tint).map { Color(uiColor: $0) } ?? Color.themeSecondaryBg
+        let cached = coverArt.flatMap(PageTint.cached) ?? fallbackCoverArt.flatMap(PageTint.cached)
+        let current = tint.flatMap { $0.key == coverArt || $0.key == fallbackCoverArt ? $0.color : nil }
+        let color = (current ?? cached).map { Color(uiColor: $0) } ?? Color.themeSecondaryBg
         Rectangle()
             .fill(color.gradient)
             .ignoresSafeArea()
-            .animation(AppMotion.background, value: color)
+            .animation(reduced ? nil : AppMotion.background, value: color)
             .task(id: [coverArt, fallbackCoverArt]) {
-                tint = nil
                 for key in [coverArt, fallbackCoverArt].compactMap({ $0 }) {
                     guard !Task.isCancelled else { return }
+                    if key == tint?.key { return }
                     if let loaded = await PageTint.load(key), !Task.isCancelled {
-                        tint = loaded
+                        tint = (key, loaded)
                         return
                     }
                 }
@@ -323,6 +325,7 @@ struct AlbumDetailView: View {
             guard !Task.isCancelled, let starred, isStarred == initialStar else { return }
             isStarred = starred.album?.contains(where: { $0.id == albumId }) ?? false
         } catch {
+            guard !Task.isCancelled else { return }
             AppLogger.shared.log("❌ Album load error: \(error.localizedDescription)")
             await MainActor.run { isLoading = false }
         }

@@ -2,9 +2,6 @@ import SwiftUI
 
 private struct CompactMiniPlayerView: View {
     @Environment(AudioPlayer.self) private var player
-    @Environment(PlayerTransitionCoordinator.self) private var motion
-    @GestureState private var dragging = false
-    @State private var vertical: Bool?
     @Environment(\.appAccentColor) private var accentColor
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
@@ -19,7 +16,6 @@ private struct CompactMiniPlayerView: View {
                                    placeholderName: song.title, placeholderKind: .song,
                                    cornerRadius: inline ? 6 : 7,
                                    replacementAnimation: AppMotion.content)
-                    .compactFrame(.artwork)
 
                 VStack(alignment: .leading, spacing: 1) {
                     MarqueeText(text: song.title,
@@ -44,7 +40,6 @@ private struct CompactMiniPlayerView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentTransition(.opacity)
                 .animation(AppMotion.content, value: song.id)
-                .compactFrame(.title)
 
                 Button {
                     player.togglePlayPause()
@@ -52,7 +47,6 @@ private struct CompactMiniPlayerView: View {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .playbackSymbol(player.isPlaying)
                         .font(inline ? .body : .title3)
-                        .compactFrame(.play)
                         .frame(width: inline ? 34 : 40,
                                height: inline ? 34 : 40)
                         .contentShape(Rectangle())
@@ -65,7 +59,6 @@ private struct CompactMiniPlayerView: View {
                     } label: {
                         Image(systemName: "forward.fill")
                             .font(.body)
-                            .compactFrame(.next)
                             .frame(width: 40,
                                    height: 40)
                             .contentShape(Rectangle())
@@ -77,38 +70,20 @@ private struct CompactMiniPlayerView: View {
             .foregroundStyle(.primary)
             .padding(.leading, inline ? 10 : 12)
             .padding(.trailing, inline ? 4 : 6)
-            .compactFrame(.surface)
-            .opacity(motion.ready && motion.source != nil ? 0 : 1)
             .contentShape(Rectangle())
             .onTapGesture { player.isShowingNowPlaying = true }
             .accessibilityAction(named: Text("Now Playing")) { player.isShowingNowPlaying = true }
             .highPriorityGesture(
-                DragGesture(minimumDistance: 10, coordinateSpace: .global)
-                    .updating($dragging) { _, active, _ in active = true }
-                    .onChanged { value in
-                        if vertical == nil { vertical = abs(value.translation.height) > abs(value.translation.width) }
-                        if vertical == true { motion.drag(value.translation.height, fromMini: true) }
-                    }
+                DragGesture(minimumDistance: 30)
                     .onEnded { value in
-                        defer { vertical = nil }
-                        if vertical == true {
-                            if motion.draggingFromMini == true {
-                                motion.release(fromMini: true, velocity: value.velocity.height)
-                                player.isShowingNowPlaying = motion.wantsExpansion
-                            }
-                        } else if value.translation.width < -50 {
+                        guard abs(value.translation.width) > abs(value.translation.height) else { return }
+                        if value.translation.width < -50 {
                             player.next()
                         } else if value.translation.width > 50 {
                             player.previous(restartsFirst: false)
                         }
                     }
             )
-            .onChange(of: dragging) { _, active in
-                if !active {
-                    vertical = nil
-                    motion.release(fromMini: true, velocity: 0, cancelled: true)
-                }
-            }
         }
     }
 }

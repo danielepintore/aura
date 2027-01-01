@@ -613,9 +613,6 @@ struct WrappedView: View {
                     let row = HStack(spacing: 12) {
                         rankBadge(index + 1)
                         WrappedArtwork(coverArt: album.coverArt, imageURL: album.imageURL, size: 44)
-                            #if os(iOS)
-                            .artworkThumbnail()
-                            #endif
                         VStack(alignment: .leading, spacing: 2) {
                             Text(album.name).font(.subheadline.weight(.medium)).lineLimit(1)
                             Text(album.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -630,12 +627,10 @@ struct WrappedView: View {
                         let preview = Album(id: sid, name: album.name, artist: album.artist, artistId: nil,
                                             coverArt: album.coverArt, songCount: nil, duration: nil, year: nil,
                                             genre: nil, starred: nil, created: nil, playCount: nil)
-                        ArtworkOccurrence { source in
-                            NavigationLink {
-                                AlbumDetailView(albumId: sid, preview: preview).artworkZoom(from: source)
-                            } label: { row }
-                        }
-                        .buttonStyle(MotionPressStyle())
+                        NavigationLink {
+                            AlbumDetailView(albumId: sid, preview: preview)
+                        } label: { row }
+                        .buttonStyle(.plain)
                         #else
                         Button { AudioPlayer.shared.pendingAlbumId = sid } label: { row }
                             .buttonStyle(.plain)

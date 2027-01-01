@@ -231,7 +231,6 @@
 		E10000010000000000000024 /* SearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000024 /* SearchView.swift */; };
 		E10000010000000000000025 /* NowPlayingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000025 /* NowPlayingView.swift */; };
 		A19A00000000000000000000 /* AppMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000000 /* AppMotion.swift */; };
-		A19A00000000000000000001 /* ArtworkNavigation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000001 /* ArtworkNavigation.swift */; };
 		A19A00000000000000000002 /* PlayerTransition.swift in Sources */ = {isa = PBXBuildFile; fileRef = A19B00000000000000000002 /* PlayerTransition.swift */; };
 		E10000010000000000000026 /* MiniPlayerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000026 /* MiniPlayerView.swift */; };
 		E10000010000000000000027 /* AlbumDetailView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E10000020000000000000027 /* AlbumDetailView.swift */; };
@@ -535,7 +534,6 @@
 		E10000020000000000000024 /* SearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchView.swift; sourceTree = "<group>"; };
 		E10000020000000000000025 /* NowPlayingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NowPlayingView.swift; sourceTree = "<group>"; };
 		A19B00000000000000000000 /* AppMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppMotion.swift; sourceTree = "<group>"; };
-		A19B00000000000000000001 /* ArtworkNavigation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkNavigation.swift; sourceTree = "<group>"; };
 		A19B00000000000000000002 /* PlayerTransition.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerTransition.swift; sourceTree = "<group>"; };
 		E10000020000000000000026 /* MiniPlayerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiniPlayerView.swift; sourceTree = "<group>"; };
 		E10000020000000000000027 /* AlbumDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlbumDetailView.swift; sourceTree = "<group>"; };
@@ -1020,7 +1018,6 @@
 			isa = PBXGroup;
 			children = (
 				A19B00000000000000000000 /* AppMotion.swift */,
-				A19B00000000000000000001 /* ArtworkNavigation.swift */,
 				A19B00000000000000000002 /* PlayerTransition.swift */,
 			);
 			path = Motion;
@@ -1688,7 +1685,6 @@
 				E10000010000000000000024 /* SearchView.swift in Sources */,
 				E10000010000000000000025 /* NowPlayingView.swift in Sources */,
 				A19A00000000000000000000 /* AppMotion.swift in Sources */,
-				A19A00000000000000000001 /* ArtworkNavigation.swift in Sources */,
 				A19A00000000000000000002 /* PlayerTransition.swift in Sources */,
 				E10000010000000000000026 /* MiniPlayerView.swift in Sources */,
 				E10000010000000000000027 /* AlbumDetailView.swift in Sources */,

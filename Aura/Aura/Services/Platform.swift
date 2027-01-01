@@ -111,11 +111,18 @@ enum PlatformScreen {
 // MARK: - Scroll entrance
 
 extension View {
-    /// What comes in from the edge while scrolling rises twelve points as it fades in, and
-    /// fades out the same way as it leaves.
-    func scrollEnter() -> some View { modifier(ScrollEnter()) }
+    /// Keep the shared rows fully visible on iOS. A window-space frame changes
+    /// during native navigation even when the list hasn't scrolled.
+    func scrollEnter() -> some View {
+        #if os(tvOS)
+        modifier(ScrollEnter())
+        #else
+        self
+        #endif
+    }
 }
 
+#if os(tvOS)
 private struct ScrollEnterApplied: EnvironmentKey { static let defaultValue = false }
 
 private extension EnvironmentValues {
@@ -138,7 +145,6 @@ private struct ScrollEnter: ViewModifier {
     // No `if`: a conditional here hides the row's `listRowBackground` from its `List`,
     // which then paints the row its own black.
     func body(content: Content) -> some View {
-        #if canImport(UIKit)
         content
             .opacity(applied || reduced ? 1 : shown)
             .offset(y: applied || reduced ? 0 : (1 - shown) * 12)
@@ -153,11 +159,9 @@ private struct ScrollEnter: ViewModifier {
                 // Quantised, so a row deep in the screen never re-renders as it scrolls.
                 return (min(max(min(fromTop, fromBottom), 0), 1) * 20).rounded() / 20
             } action: { if !applied { shown = $0 } }
-        #else
-        content
-        #endif
     }
 }
+#endif
 
 #if canImport(UIKit)
 /// UIKit's page greys, which tvOS does not have: the Apple TV app is dark only, so it takes

@@ -72,7 +72,6 @@ struct LibraryView: View {
                 case .radar: MixDetailView(mix: RadarService.shared.current?.mix ?? Radar.emptyMix)
                 }
             }
-            .artworkDestinations()
             .navigationDestination(for: Album.self) { album in
                 AlbumDetailView(albumId: album.id, preview: album)
             }
@@ -546,10 +545,9 @@ struct ArtistsFullListView: View {
                 }
             } else {
                 List(filteredArtists) { artist in
-                    ArtworkLink(value: artist) {
+                    NavigationLink(value: artist) {
                         HStack(spacing: 12) {
                             CoverArtImage(coverArt: artist.coverArt, size: 44 * Pad.scale, cornerRadius: 22 * Pad.scale)
-                                .artworkThumbnail()
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(artist.name).font(.subheadline.weight(.medium))
                                 HStack(spacing: 4) {

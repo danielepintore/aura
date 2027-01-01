@@ -281,12 +281,12 @@ struct OfflineArtistsPage: View {
     var body: some View {
         List {
             ForEach(library.artists) { artist in
-                OfflineArtworkLink(page: .artist(artist.id)) {
+                NavigationLink(value: OfflineRoute.artist(artist.id)) {
                     OfflineRow(title: artist.name,
                                detail: OfflineLibraryView.count(artist.albumCount, "album") + " · "
                                    + OfflineLibraryView.count(artist.songs.count, "song")) {
                         CoverArtImage(coverArt: artist.coverArt, size: 44, cornerRadius: 22,
-                                      placeholderName: artist.name, placeholderKind: .artist).artworkThumbnail()
+                                      placeholderName: artist.name, placeholderKind: .artist)
                     }
                 }
                 .offlineRowStyle()
@@ -342,7 +342,6 @@ struct OfflineMixDetailView: View {
             OfflinePageHeader(title: mix.title, subtitle: mix.subtitle,
                               songs: mix.songs, source: .mix(id: mix.id, name: mix.title)) {
                 EditorialMixCover(mix: mix, size: 260, cornerRadius: 12)
-
             }
             .clearRow()
             OfflineSongRows(songs: mix.songs, source: .mix(id: mix.id, name: mix.title))
@@ -463,10 +462,10 @@ struct OfflineAlbumCard: View {
     @Environment(AudioPlayer.self) private var player
 
     var body: some View {
-        OfflineArtworkLink(page: .album(album.id)) {
+        NavigationLink(value: OfflineRoute.album(album.id)) {
             VStack(alignment: .leading, spacing: 4) {
                 CoverArtImage(coverArt: album.coverArt, size: size, cornerRadius: 10,
-                              placeholderName: album.name, placeholderKind: .album).artworkThumbnail()
+                              placeholderName: album.name, placeholderKind: .album)
                 Text(album.name)
                     .font(.caption.weight(.medium))
                     .lineLimit(1)
@@ -512,7 +511,6 @@ private struct OfflinePageHeader<Cover: View>: View {
         VStack(spacing: 12) {
             Spacer().frame(height: 0)
             cover()
-
                 .shadow(color: .black.opacity(0.15), radius: 12, y: 6)
             Text(title)
                 .font(.title2.bold())
