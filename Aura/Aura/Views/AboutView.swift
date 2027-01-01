@@ -59,10 +59,7 @@ struct AboutView: View {
                             .strokeBorder(.white.opacity(0.12), lineWidth: 1)
                     )
                     .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-                    // Soft accent halo — echoes the splash's aurora. As a *background* it
-                    // glows behind the icon without inflating the layout box (the old ZStack
-                    // was 150pt tall, leaving a dead gap under the icon). Keeps the icon
-                    // tucked close to the wordmark below.
+                    // Keep the halo behind the icon without increasing its layout size.
                     .background(
                         Circle()
                             .fill(accent.opacity(0.22))
