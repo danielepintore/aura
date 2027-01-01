@@ -211,129 +211,18 @@ func refreshTabContent(_ reload: () async -> Void) async {
     UIImpactFeedbackGenerator(style: .soft).impactOccurred()
 }
 
-// MARK: - Tab-root glow
-
-/// The top of a tab root in colour, and alive.
-///
-/// Album, playlist and mix pages open in the light of their artwork (`TintedCanvas`); the
-/// tab roots have no artwork of their own and opened on the bare canvas, which made the
-/// app's front doors its dullest screens. This gives them the same wash — colour at the
-/// top, gone into the page well before the middle of the screen — made of three
-/// neighbouring hues that slowly trade places and breathe, so the page reads as lit
-/// rather than switched off.
-///
-/// The hues follow the time of day (`DayHue`): violet in the small hours, rose at dawn,
-/// amber through the morning, orange into a red sunset, magenta at dusk, back to violet.
-/// They used to come from the cover playing, which could turn the front doors green or
-/// brown on a song's say; the warm end was the one worth keeping, so the day keeps to it
-/// and never passes through green. The colour moves with the clock, a few degrees an
-/// hour, so nothing is ever seen changing.
-///
-/// Kept quiet on purpose: dark and only moderately saturated behind white text, a pale
-/// wash in light mode, one slow swing every eighteen seconds, nothing that flashes. It
-/// holds still under Reduce Motion, and stops drawing whenever nobody can see it — another
-/// tab, a page pushed over it, Now Playing on top, or scrolled out of sight.
-struct TabRootGlow: View {
-    /// How far the page has scrolled from rest. The glow travels up with the content, as
-    /// the title in front of it does, and leaves the top veil to darken whatever remains.
-    let scrolled: CGFloat
-
-    /// Behind the title, the search field and the first rows, and faded out well before the
-    /// middle of the screen: about the depth of a playlist page's tint.
-    static let height: CGFloat = 420
-    /// Thirty frames a second. The motion is measured in seconds, so sixty would spend power
-    /// on a difference nobody can see.
-    private static let frameInterval = 1.0 / 30
-
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var isOnScreen = false
-    /// Time spent paused, taken off the clock so the field resumes where it stopped
-    /// instead of jumping ahead when Now Playing closes.
-    @State private var pausedAt: Date?
-    @State private var lost: TimeInterval = 0
-
-    private var player: AudioPlayer { AudioPlayer.shared }
-
-    var body: some View {
-        let paused = reduceMotion || !isOnScreen || player.isShowingNowPlaying || scrolled >= Self.height
-        TimelineView(.animation(minimumInterval: Self.frameInterval, paused: paused)) { context in
-            // Paused, the timeline hands back the moment it stopped; the hour is read afresh.
-            let now = paused ? Date() : context.date
-            GlowField(hue: DayHue.hue(at: now),
-                      time: reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate - lost,
-                      isDark: scheme == .dark)
-        }
-        .frame(height: Self.height)
-        .offset(y: -scrolled)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-        .onChange(of: paused, initial: true) { _, isPaused in
-            if isPaused { pausedAt = pausedAt ?? Date() }
-            else if let start = pausedAt { lost += Date().timeIntervalSince(start); pausedAt = nil }
-        }
-        .onAppear { isOnScreen = true }
-        .onDisappear { isOnScreen = false }
-    }
-}
-
-/// The ground of a tab root: the page colour, `TabRootGlow` over its top and, on Home, the
-/// cutting mat over both, so the grid runs through the glow rather than being washed out.
-struct TabRootCanvas: ViewModifier {
-    let page: Color
-    let grid: Bool
-    /// How far the page has scrolled from rest, held between zero and the glow's height:
-    /// pulling down leaves the glow where it is, and once it has scrolled out of sight
-    /// further scrolling stops redrawing it.
-    @State private var scrolled: CGFloat = 0
-
-    func body(content: Content) -> some View {
-        content
-            // Offset plus inset, as the artist hero reads it, so rest is zero whatever top
-            // margin the page keeps for the status bar, the banner or a pinned search field.
-            .onScrollGeometryChange(for: CGFloat.self) { geometry in
-                min(max(geometry.contentOffset.y + geometry.contentInsets.top, 0), TabRootGlow.height)
-            } action: { _, distance in
-                scrolled = distance
-            }
-            .background {
-                ZStack(alignment: .top) {
-                    page
-                    TabRootGlow(scrolled: scrolled)
-                    if grid { WorkshopGrid() }
-                }
-                .ignoresSafeArea()
-            }
-    }
-}
-
-struct TabRootGlass: ViewModifier {
-    @Binding var scrollY: CGFloat
-    /// The page under the glow: the canvas, or Settings' grouped grey.
-    var page: Color = .themeBg
-
-    func body(content: Content) -> some View {
-        content
-            .ignoresSafeArea(.container, edges: .top)
-            .contentMargins(.top, TabChrome.contentTop, for: .scrollContent)
-            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
-                scrollY = y
-            }
-            .tabRootCanvas(page)
-            .toolbar(.hidden, for: .navigationBar)
-    }
-}
+// MARK: - Tab root layout
 
 extension View {
-    func tabRootGlass(scrollY: Binding<CGFloat>, page: Color = .themeBg) -> some View {
-        modifier(TabRootGlass(scrollY: scrollY, page: page))
+    func tabRootGlass() -> some View {
+        ignoresSafeArea(.container, edges: .top)
+            .contentMargins(.top, TabChrome.contentTop, for: .scrollContent)
+            .tabRootCanvas()
+            .toolbar(.hidden, for: .navigationBar)
     }
 
-    /// The page colour with the tab-root glow at its top, behind a tab root's scroll view.
-    /// For tab roots that draw their own chrome instead of using `tabRootGlass`; the view
-    /// it's applied to must not paint an opaque background of its own, or it hides the glow.
-    func tabRootCanvas(_ page: Color = .themeBg, grid: Bool = false) -> some View {
-        modifier(TabRootCanvas(page: page, grid: grid))
+    func tabRootCanvas() -> some View {
+        background(Color.themeBg.ignoresSafeArea())
     }
 
     /// A `List` row with no insets, no separator and a clear background — for custom

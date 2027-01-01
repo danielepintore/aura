@@ -6,7 +6,6 @@ struct LibraryView: View {
     @Environment(\.appAccentColor) private var accentColor
     @State private var appSettings = AppSettings.shared
     @State private var navPath = NavigationPath()
-    @State private var scrollY: CGFloat = 0
     @State private var showCategoriesEditor = false
 
     var body: some View {
@@ -54,8 +53,7 @@ struct LibraryView: View {
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
             .endsAboveBottomChrome()
-            // Paints the page itself, with the glow at its top.
-            .tabRootGlass(scrollY: $scrollY)
+            .tabRootGlass()
             .sheet(isPresented: $showCategoriesEditor) {
                 NavigationStack { LibraryCategoriesEditor() }
             }

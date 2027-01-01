@@ -274,18 +274,13 @@ struct LyricsSyncView: View {
                 .accessibilityHint("Places the marked line where the song is now")
             }
 
-            VStack(spacing: 6) {
-                BufferedProgressBar(progress: player.progress, buffer: player.bufferProgress, accentColor: .white,
-                                    onSeek: { player.seek(to: $0 * player.duration) }, loading: player.isBuffering)
-                    .frame(height: 32)
-                HStack {
-                    Text(clock(player.currentTime))
-                    Spacer()
-                    Text("-" + clock(max(0, player.duration - player.currentTime)))
-                }
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.white.opacity(0.5))
-            }
+            BufferedProgressBar(
+                currentTime: player.currentTime,
+                duration: player.duration,
+                accentColor: .white,
+                onSeek: { player.seek(to: $0) },
+                loading: player.isBuffering
+            )
 
             HStack(spacing: 48) {
                 Button { player.seek(to: max(0, player.currentTime - 5)) } label: {
@@ -606,10 +601,6 @@ struct LyricsSyncView: View {
         #endif
     }
 
-    private func clock(_ seconds: TimeInterval) -> String {
-        let total = Int(max(0, seconds))
-        return String(format: "%d:%02d", total / 60, total % 60)
-    }
 }
 
 #if os(macOS)

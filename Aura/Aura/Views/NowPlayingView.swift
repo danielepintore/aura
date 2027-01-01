@@ -1,7 +1,7 @@
 import SwiftUI
 import AVKit
 import AVFoundation
-import MediaPlayer
+import Combine
 
 struct NowPlayingView: View {
     @Environment(AudioPlayer.self) private var player
@@ -40,6 +40,8 @@ struct NowPlayingView: View {
     @State private var navAlbumId: String?
     @State private var trackedLyricId: UUID?
     @State private var dragOffset: CGFloat = 0
+    @State private var volumeHitArea: CGRect = .null
+    @State private var seekBarHitArea: CGRect = .null
     @State private var isUserScrolling = false
     @State private var scrollReturnTask: Task<Void, Never>?
     @State private var previousSongId: String?
@@ -163,13 +165,18 @@ struct NowPlayingView: View {
             .gesture(
                 DragGesture(minimumDistance: 30, coordinateSpace: .global)
                     .onChanged { value in
-                        guard coverDragAxis == .undecided else { return }
+                        guard coverDragAxis == .undecided,
+                              !seekBarHitArea.contains(value.startLocation),
+                              !volumeHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 0 {
                             dragOffset = value.translation.height
                         }
                     }
                     .onEnded { value in
-                        guard coverDragAxis == .undecided else { return }
+                        // The touch may already have ended in UIKit when SwiftUI gets this callback.
+                        guard coverDragAxis == .undecided,
+                              !seekBarHitArea.contains(value.startLocation),
+                              !volumeHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 150 || value.predictedEndTranslation.height > 300 {
                             withAnimation(.easeOut(duration: 0.25)) { dragOffset = 1000 }
                             scheduleDragDismiss()
@@ -434,7 +441,7 @@ struct NowPlayingView: View {
             : BottomChrome.isPad ? min(Pad.scale, max(1, size.width / Self.phoneSize.width)) : 1
         // Handle, two slider hit areas, transport and toolbar. Leave the title's
         // measured height intact as Dynamic Type changes.
-        let controls: CGFloat = 11 + 2 * 32 + 60 + 44
+        let controls: CGFloat = 11 + 2 * 44 + 60 + 44
         let bottomGap: CGFloat = RemoteLink.shared.bandText == nil ? 8 : 26
         let fixedHeight = controls + timeLabelHeight + (songInfoHeight ?? 51) + bottomGap
         let safeHeight = size.height - max(safeTop, 12) - max(safeBottom, 12)
@@ -1334,20 +1341,16 @@ struct NowPlayingView: View {
     private func progressAndControls(gap: CGFloat) -> some View {
         VStack(spacing: 0) {
             BufferedProgressBar(
-                progress: player.progress,
-                buffer: player.bufferProgress,
+                currentTime: player.currentTime,
+                duration: player.duration,
                 accentColor: .white,
-                onSeek: { player.seek(to: $0 * player.duration) },
-                loading: player.isBuffering, barHeight: 5
+                onSeek: { player.seek(to: $0) },
+                onHitAreaChange: { frame in
+                    // Keep the original bounds as the player slides under the finger.
+                    if dragOffset == 0 { seekBarHitArea = frame }
+                },
+                loading: player.isBuffering
             )
-
-            HStack {
-                Text(formatTime(player.currentTime))
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.72))
-                Spacer()
-                Text("-\(formatTime(max(0, player.duration - player.currentTime)))")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.white.opacity(0.72))
-            }
 
             HStack(spacing: 0) {
                 Button { player.toggleShuffle() } label: {
@@ -1391,24 +1394,8 @@ struct NowPlayingView: View {
 
             HStack(spacing: 12) {
                 Image(systemName: "speaker.fill").accessibilityHidden(true)
-                if RemoteLink.shared.connected == nil {
-                    SystemVolumeSlider()
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 32)
-                } else {
-                    BufferedProgressBar(progress: player.volume, buffer: 0,
-                                        accentColor: .white.opacity(0.8),
-                                        onSeek: { player.volume = $0 }, barHeight: 5, continuous: true)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Volume")
-                        .accessibilityValue(Text(player.volume, format: .percent.precision(.fractionLength(0))))
-                        .accessibilityAdjustableAction { direction in
-                            switch direction {
-                            case .increment: player.volume = min(1, player.volume + 0.05)
-                            case .decrement: player.volume = max(0, player.volume - 0.05)
-                            @unknown default: break
-                            }
-                        }
+                PlayerVolumeBar { frame in
+                    if dragOffset == 0 { volumeHitArea = frame }
                 }
                 Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
             }
@@ -1794,11 +1781,7 @@ struct NowPlayingView: View {
         ))
     }
 
-    private func formatTime(_ time: TimeInterval) -> String {
-        guard !time.isNaN && !time.isInfinite else { return "0:00" }
-        let t = max(0, time)
-        return String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
-    }
+
 }
 
 // MARK: - Lyrics header title reveal
@@ -1825,30 +1808,29 @@ private struct UncoveredByArtwork: Transition {
     }
 }
 
-/// The system slider stays in sync with hardware buttons and the active audio route.
-private struct SystemVolumeSlider: UIViewRepresentable {
-    func makeUIView(context: Context) -> MPVolumeView {
-        let view = MPVolumeView(frame: .zero)
-        view.showsRouteButton = false
-        view.setMinimumVolumeSliderImage(track(alpha: 0.8), for: .normal)
-        view.setMaximumVolumeSliderImage(track(alpha: 0.22), for: .normal)
-        view.setVolumeThumbImage(track(alpha: 1), for: .normal)
-        return view
-    }
+/// Use the same expanding track for the active audio route and linked Aura devices.
+private struct PlayerVolumeBar: View {
+    @Environment(AudioPlayer.self) private var player
+    @State private var systemVolume = Double(AVAudioSession.sharedInstance().outputVolume)
+    let onHitAreaChange: (CGRect) -> Void
 
-    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
-
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MPVolumeView, context: Context) -> CGSize? {
-        guard let width = proposal.width, width.isFinite else { return nil }
-        return CGSize(width: width, height: 32)
-    }
-
-    private func track(alpha: CGFloat) -> UIImage {
-        let bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
-        return UIGraphicsImageRenderer(size: bounds.size).image { _ in
-            UIColor.white.withAlphaComponent(alpha).setFill()
-            UIBezierPath(ovalIn: bounds).fill()
-        }.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 2))
+    var body: some View {
+        let local = RemoteLink.shared.connected == nil
+        BufferedProgressBar(
+            currentTime: local ? systemVolume : player.volume,
+            duration: 1,
+            onSeek: { level in
+                if local {
+                    RemoteLink.setSystemVolume(Float(level))
+                } else {
+                    player.volume = level
+                }
+            },
+            onHitAreaChange: onHitAreaChange,
+            isVolume: true
+        )
+        .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume)
+            .receive(on: DispatchQueue.main)) { systemVolume = Double($0) }
     }
 }
 
