@@ -277,11 +277,9 @@ struct TabRootGlow: View {
     }
 }
 
-/// The ground of a tab root: the page colour, `TabRootGlow` over its top and, on Home, the
-/// cutting mat over both, so the grid runs through the glow rather than being washed out.
+/// The ground of a tab root: the page colour with `TabRootGlow` over its top.
 struct TabRootCanvas: ViewModifier {
     let page: Color
-    let grid: Bool
     /// How far the page has scrolled from rest, held between zero and the glow's height:
     /// pulling down leaves the glow where it is, and once it has scrolled out of sight
     /// further scrolling stops redrawing it.
@@ -300,7 +298,6 @@ struct TabRootCanvas: ViewModifier {
                 ZStack(alignment: .top) {
                     page
                     TabRootGlow(scrolled: scrolled)
-                    if grid { WorkshopGrid() }
                 }
                 .ignoresSafeArea()
             }
@@ -332,8 +329,8 @@ extension View {
     /// The page colour with the tab-root glow at its top, behind a tab root's scroll view.
     /// For tab roots that draw their own chrome instead of using `tabRootGlass`; the view
     /// it's applied to must not paint an opaque background of its own, or it hides the glow.
-    func tabRootCanvas(_ page: Color = .themeBg, grid: Bool = false) -> some View {
-        modifier(TabRootCanvas(page: page, grid: grid))
+    func tabRootCanvas(_ page: Color = .themeBg) -> some View {
+        modifier(TabRootCanvas(page: page))
     }
 
     /// A `List` row with no insets, no separator and a clear background — for custom

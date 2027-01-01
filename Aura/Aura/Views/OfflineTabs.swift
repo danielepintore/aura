@@ -67,7 +67,7 @@ struct OfflineHomeView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea(.container, edges: .top)
             .contentMargins(.top, TabChrome.contentTop, for: .scrollContent)
-            .tabRootCanvas(grid: true)
+            .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .offlineDestinations()
         }

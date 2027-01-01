@@ -577,19 +577,23 @@ extension EnvironmentValues {
 
 extension Color {
     static var appAccent: Color { AppSettings.shared.activeTheme.accentColor }
-    /// Default page background: WHITE in light, black in dark. Content tabs (Home,
-    /// Library, Search, Playlists) use this — they are not grouped lists.
+    /// Main page background: white in light appearance and black in dark appearance.
+    /// The system appearance follows the phone unless the app pins Light or Dark in Settings.
     static var themeBg: Color {
-        AppSettings.shared.activeTheme.usePureBlack ? .black : .canvas
+        AppSettings.shared.activeTheme.usePureBlack ? .black : pageCanvas
     }
 
-    /// The page in dark mode is near-black (#121212, Spotify's canvas) rather than black, so
-    /// artwork sits on a surface instead of in a void; cards step up one shade (`card`).
-    /// #1C1C1E was tried as the canvas and read too light. Light mode keeps the system white.
+    /// The non-page canvas used behind artwork and cards.
+    /// #1C1C1E was tried as the card and read too light.
     #if canImport(UIKit)
+    private static let pageCanvas = Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
     private static let darkCanvas = UIColor(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255, alpha: 1)
     /// One step above the dark canvas.
     private static let darkCard = UIColor(red: 0x1C / 255, green: 0x1C / 255, blue: 0x1E / 255, alpha: 1)
+    #else
+    private static let pageCanvas = Color(nsColor: NSColor(name: nil) {
+        $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .black : .white
+    })
     #endif
 
     static let canvas: Color = {
@@ -626,14 +630,14 @@ extension Color {
     }()
     /// Page background for GROUPED list screens ONLY (Settings). Grey in light, so the
     /// white `themeGroupedBg` rows read as distinct cards — the iOS Settings convention.
-    /// Identical to `themeBg` in dark, so Settings sits on the same canvas as every tab.
+    /// Black in dark, matching `themeBg` and the rest of the app.
     static var themeGroupedPageBg: Color {
         AppSettings.shared.activeTheme.usePureBlack ? .black : groupedCanvas
     }
 
     private static let groupedCanvas: Color = {
         #if canImport(UIKit)
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? darkCanvas : .auraSystemGroupedBackground })
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .auraSystemGroupedBackground })
         #else
         return .platformGroupedPageBackground
         #endif
