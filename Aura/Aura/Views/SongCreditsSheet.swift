@@ -6,6 +6,7 @@ import SwiftUI
 /// page colour — rating, the song, its credits, the release and the file.
 struct SongCreditsSheet: View {
     let song: Song
+    var openGenre: ((String) -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @Environment(\.appAccentColor) private var accentColor
     @State private var mbCredits: SongCredits?
@@ -197,10 +198,15 @@ struct SongCreditsSheet: View {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
                         Text(LocalizedStringKey(row.label))
                         Spacer(minLength: 8)
-                        Text(row.value)
-                            .foregroundStyle(.secondary)
-                            .multilineTextAlignment(.trailing)
-                            .textSelection(.enabled)
+                        if row.label == "Genre", let openGenre {
+                            Button(row.value) { openGenre(row.value) }
+                                .foregroundStyle(accentColor)
+                        } else {
+                            Text(row.value)
+                                .foregroundStyle(.secondary)
+                                .multilineTextAlignment(.trailing)
+                                .textSelection(.enabled)
+                        }
                     }
                     .font(.subheadline)
                     .padding(.horizontal, 16)

@@ -70,35 +70,29 @@ struct HomeSectionOrderView: View {
 /// The buttons under Now Playing's controls, in the listener's order, any of them hidden
 /// (issue 10).
 enum PlayerButton: String, CaseIterable, Identifiable {
-    case lyrics, radio, queue, sleep, output, share
+    case lyrics, output, queue
     static let key = "player_buttons"
     var id: String { rawValue }
 
     var title: LocalizedStringKey {
         switch self {
         case .lyrics: "Lyrics"
-        case .radio: "Radio"
         case .queue: "Queue"
-        case .sleep: "Sleep Timer"
         case .output: "Audio Output"
-        case .share: "Share"
         }
     }
 
     var icon: String {
         switch self {
         case .lyrics: "quote.bubble"
-        case .radio: "antenna.radiowaves.left.and.right"
         case .queue: "list.bullet"
-        case .sleep: "moon.zzz"
         case .output: "airplayaudio"
-        case .share: "square.and.arrow.up"
         }
     }
 
     struct Slot: Hashable { let button: PlayerButton; var shown: Bool }
 
-    /// Stored as "lyrics,-radio,…": the order, a minus before each hidden one. A button
+    /// Stored as "lyrics,-output,…": the order, a minus before each hidden one. A button
     /// the stored order doesn't know yet joins at the end, shown.
     static func layout(_ raw: String) -> [Slot] {
         var slots: [Slot] = []

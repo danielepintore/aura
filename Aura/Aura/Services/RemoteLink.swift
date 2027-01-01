@@ -333,9 +333,10 @@ final class RemoteLink: NSObject {
     /// iOS sets its volume only through the system's own slider, kept here off screen.
     private static let volumeView = MPVolumeView(frame: CGRect(x: -100, y: -100, width: 1, height: 1))
 
-    private static func setSystemVolume(_ volume: Float) {
+    static func setSystemVolume(_ volume: Float) {
         guard let slider = volumeView.subviews.lazy.compactMap({ $0 as? UISlider }).first else { return }
         slider.value = volume
+        slider.sendActions(for: .valueChanged)
     }
     #endif
 

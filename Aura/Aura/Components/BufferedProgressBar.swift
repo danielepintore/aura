@@ -20,6 +20,8 @@ struct BufferedProgressBar: View {
     var allowClickToSeek = false
     /// While true (track loading, not started), the track pulses like a skeleton.
     var loading = false
+    /// Volume uses a unit range, follows the drag continuously and has no timestamps.
+    var isVolume = false
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var hasKeyboardFocus: Bool
@@ -142,10 +144,12 @@ struct BufferedProgressBar: View {
                 .onHover { isHovered = $0 }
                 #endif
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Playback position")
-                .accessibilityValue("\(elapsedLabel), \(remainingLabel) remaining")
+                .accessibilityLabel(isVolume ? Text("Volume") : Text("Playback position"))
+                .accessibilityValue(isVolume
+                    ? Text(displayTime, format: .percent.precision(.fractionLength(0)))
+                    : Text("\(elapsedLabel), \(remainingLabel) remaining"))
                 .accessibilityAdjustableAction { direction in
-                    let step: TimeInterval = 5
+                    let step: TimeInterval = isVolume ? 0.05 : 5
                     switch direction {
                     case .increment: onSeek(clamp(displayTime + step))
                     case .decrement: onSeek(clamp(displayTime - step))
@@ -156,7 +160,7 @@ struct BufferedProgressBar: View {
                 .focused($hasKeyboardFocus)
                 .onKeyPress(keys: [.leftArrow, .rightArrow]) { press in
                     guard safeDuration > 0 else { return .ignored }
-                    let step: TimeInterval = press.modifiers.contains(.shift) ? 15 : 5
+                    let step: TimeInterval = isVolume ? 0.05 : (press.modifiers.contains(.shift) ? 15 : 5)
                     switch press.key {
                     case .leftArrow: onSeek(clamp(displayTime - step))
                     case .rightArrow: onSeek(clamp(displayTime + step))
@@ -171,35 +175,7 @@ struct BufferedProgressBar: View {
                 onHitAreaChange?(frame)
             }
 
-            HStack(spacing: 0) {
-                Text(elapsedLabel)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-
-                Text(remainingLabel)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-            }
-            .font(.caption2.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.5))
-            .overlay {
-                if let badge, !badge.isEmpty {
-                    if let onBadgeTap {
-                        Button(action: onBadgeTap) {
-                            Text(badge)
-                                .font(.caption2.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.72))
-                                .padding(.horizontal, 7)
-                                .padding(.vertical, 3)
-                                .background(.white.opacity(0.10), in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                    } else {
-                        Text(badge)
-                            .font(.caption2.weight(.semibold))
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                }
-            }
-            .padding(.top, 2)
+            if !isVolume { timeLabels }
         }
         .onChange(of: gestureIsActive) { wasActive, isActive in
             guard wasActive, !isActive else { return }
@@ -207,9 +183,41 @@ struct BufferedProgressBar: View {
             guard isScrubbing else { return }
             // Gesture cancellation still commits the last displayed position and restores the
             // resting presentation instead of leaving the control stuck in scrub mode.
-            if scrubDidMove { onSeek(clamp(scrubTime)) }
+            if scrubDidMove && !isVolume { onSeek(clamp(scrubTime)) }
             endScrub()
         }
+    }
+
+    private var timeLabels: some View {
+        HStack(spacing: 0) {
+            Text(elapsedLabel)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            Text(remainingLabel)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+        }
+        .font(.caption2.monospacedDigit())
+        .foregroundStyle(.white.opacity(0.5))
+        .overlay {
+            if let badge, !badge.isEmpty {
+                if let onBadgeTap {
+                    Button(action: onBadgeTap) {
+                        Text(badge)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.white.opacity(0.72))
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(.white.opacity(0.10), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                } else {
+                    Text(badge)
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                }
+            }
+        }
+        .padding(.top, 2)
     }
 
     private var animation: Animation {
@@ -241,7 +249,7 @@ struct BufferedProgressBar: View {
         guard isScrubbing, safeDuration > 0, width > 0 else { return }
         if abs(point.x - (isScrubbing ? anchorX : point.x)) > 0.5 { scrubDidMove = true }
 
-        let multiplier = enableFineScrubbing ? fineScrubMultiplier(for: abs(point.y - gestureStartY)) : 1
+        let multiplier = enableFineScrubbing && !isVolume ? fineScrubMultiplier(for: abs(point.y - gestureStartY)) : 1
         if multiplier != speedMultiplier {
             // Re-anchor at the exact displayed position when a speed tier changes, so crossing
             // a threshold never causes the playhead to jump.
@@ -252,12 +260,14 @@ struct BufferedProgressBar: View {
 
         let deltaX = point.x - anchorX
         let deltaTime = (Double(deltaX / width) * safeDuration) * speedMultiplier
-        scrubTime = clamp(anchorTime + deltaTime)
+        let next = clamp(anchorTime + deltaTime)
+        if isVolume && next != scrubTime { onSeek(next) }
+        scrubTime = next
     }
 
     private func finishTouch(at point: CGPoint, width: CGFloat, cancelled: Bool) {
         if !cancelled { updateTouch(at: point, width: width) }
-        if safeDuration > 0 {
+        if safeDuration > 0 && !isVolume {
             if !cancelled, allowClickToSeek, !scrubDidMove, width > 0 {
                 scrubTime = clamp(safeDuration * point.x / width)
                 onSeek(scrubTime)

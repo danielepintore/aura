@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import AVFoundation
+import Combine
 
 struct NowPlayingView: View {
     @Environment(AudioPlayer.self) private var player
@@ -39,6 +40,7 @@ struct NowPlayingView: View {
     @State private var navAlbumId: String?
     @State private var trackedLyricId: UUID?
     @State private var dragOffset: CGFloat = 0
+    @State private var volumeHitArea: CGRect = .null
     @State private var seekBarHitArea: CGRect = .null
     @State private var isUserScrolling = false
     @State private var scrollReturnTask: Task<Void, Never>?
@@ -61,24 +63,15 @@ struct NowPlayingView: View {
     /// timer that retracts it again.
     @State private var toolbarRevealed = false
     @State private var toolbarHideTask: Task<Void, Never>?
-    /// Height of the artwork-plus-title region, captured from the normal state and then held
-    /// constant so switching to lyrics cannot move anything above or below it.
-    @State private var mediaRegionHeight: CGFloat?
     /// The inline queue scrolled down: the timeline and transport fold away to show more of it.
     @State private var queueScrolled = false
-    @State private var yearRowHeight: CGFloat = 0
-    @State private var transportHeight: CGFloat = 0
-    private var controlsHeight: CGFloat { yearRowHeight + transportHeight }
     private var hideControls: Bool { showLyrics && queueInline && queueScrolled }
-    /// The Duo's gap above the playback source with the artwork showing, kept with lyrics open.
-    @State private var duoSourceGap: CGFloat = 0
-    /// The Duo's gap above the toolbar with the artwork showing, kept with lyrics open.
-    @State private var duoToolbarGap: CGFloat = 0
     /// Natural height of the title block, so collapsing it for the lyrics can animate.
     @State private var songInfoHeight: CGFloat?
+    @State private var headerActionsWidth: CGFloat = 88
+    @ScaledMetric(relativeTo: .caption) private var timeLabelHeight: CGFloat = 15
 
-    /// Side inset shared by the artwork, the title block, the transport row and the
-    /// options bar — they must stay on the same vertical guides.
+    /// Side inset for the independent lyrics and queue columns.
     private let horizontalPadding: CGFloat = 30
     /// The player keeps a phone's width on a wide screen (iPhone Duo open): a cover the
     /// width of the display would push the controls off the bottom. The blur still fills it.
@@ -89,18 +82,10 @@ struct NowPlayingView: View {
     /// The phone the player is designed on (iPhone 17 Pro), its reference on a Duo.
     private static let phoneSize = CGSize(width: 402, height: 874)
     private static let minDuoScale: CGFloat = 0.88
-    /// The player's own elements in height — source, title block, year row, timeline and
-    /// transport, toolbar — without the artwork or any gap. Checked on the Duo simulator.
-    private static let duoChromeHeight: CGFloat = 300
-    /// Source → art, art → title, transport → toolbar, tightened on a Duo's short screens.
-    private static let duoGaps = (title: CGFloat(14), toolbar: CGFloat(12))
-
     /// The artwork once it has shrunk into the lyrics header, and the gap to the title
     /// beside it.
     private static let lyricsArtSize: CGFloat = 44
     private static let lyricsTitleGap: CGFloat = 12
-    /// What the translate button takes from the end of the lyrics header.
-    private static let translateButtonRoom: CGFloat = 44
 
     private enum CoverDragAxis { case undecided, horizontal, vertical }
 
@@ -181,7 +166,8 @@ struct NowPlayingView: View {
                 DragGesture(minimumDistance: 30, coordinateSpace: .global)
                     .onChanged { value in
                         guard coverDragAxis == .undecided,
-                              !seekBarHitArea.contains(value.startLocation) else { return }
+                              !seekBarHitArea.contains(value.startLocation),
+                              !volumeHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 0 {
                             dragOffset = value.translation.height
                         }
@@ -189,7 +175,8 @@ struct NowPlayingView: View {
                     .onEnded { value in
                         // The touch may already have ended in UIKit when SwiftUI gets this callback.
                         guard coverDragAxis == .undecided,
-                              !seekBarHitArea.contains(value.startLocation) else { return }
+                              !seekBarHitArea.contains(value.startLocation),
+                              !volumeHitArea.contains(value.startLocation) else { return }
                         if value.translation.height > 150 || value.predictedEndTranslation.height > 300 {
                             withAnimation(.easeOut(duration: 0.25)) { dragOffset = 1000 }
                             scheduleDragDismiss()
@@ -281,7 +268,10 @@ struct NowPlayingView: View {
         }
         .sheet(isPresented: $showCredits) {
             if let song = player.currentSong {
-                SongCreditsSheet(song: song)
+                SongCreditsSheet(song: song, openGenre: { genre in
+                    showCredits = false
+                    handlePlaybackSourceTap(.genre(name: genre))
+                })
             }
         }
         .sheet(isPresented: $showShareSheet) {
@@ -444,100 +434,47 @@ struct NowPlayingView: View {
 
     // MARK: - Player View
 
-    /// The player on a Duo screen, which is wider than any phone but no taller (669 points
-    /// on its side, 678 folded). Text and controls stay close to their phone size — scaled
-    /// down to 88% at most — and the artwork, with the column it sets, gives up the height
-    /// the screen lacks.
-    @ViewBuilder
+    /// Reserve room for the controls before sizing the square cover on short displays.
     private func fittedPlayer(song: Song, size: CGSize) -> some View {
-        if size.width > Self.columnWidth && size.height < Self.phoneSize.height {
-            let insets = (top: max(safeTop, 12) + 8, bottom: max(safeBottom, 12) + 8)
-            // The gap under the playback source matches the one above it.
-            let gaps = insets.top + Self.duoGaps.title + Self.duoGaps.toolbar
-            let chrome = Self.duoChromeHeight + gaps + insets.top + insets.bottom
-            let fullArt = Self.columnWidth - horizontalPadding * 2
-            // The largest scale at which a full column still fits the height, never under 88%:
-            // the artwork, and the timeline it matches, take whatever the gaps gave back.
-            let scale = min(1, max(Self.minDuoScale, size.height / (chrome + fullArt)))
-            let height = size.height / scale
-            let w = min(Self.columnWidth, height - chrome + horizontalPadding * 2)
-            playerView(song: song, width: w, artSize: w - horizontalPadding * 2, duoInsets: insets)
-                .frame(height: height)
-                .scaleEffect(scale)
-                .frame(width: w * scale, height: size.height)
-        } else if BottomChrome.isPad {
-            // iPad: the whole player a third larger, text and controls with the artwork, in
-            // a column that grows with the height, centred in its half beside the lyrics. A
-            // narrow window (split screen) brings the scale back toward a phone's.
-            let scale = min(Pad.scale, max(1, size.width / Self.phoneSize.width))
-            let room = (lyricsBeside ? size.width * 0.45 : size.width) / scale
-            let height = size.height / scale
-            let w = min(room, Self.columnWidth * height / Self.phoneSize.height)
-            playerView(song: song, width: w, artSize: w - horizontalPadding * 2)
-                .frame(height: height)
-                .scaleEffect(scale)
-                .frame(width: w * scale, height: size.height)
-        } else {
-            let w = min(size.width, Self.columnWidth)
-            playerView(song: song, width: w, artSize: w - horizontalPadding * 2)
-        }
+        let short = size.width > Self.columnWidth && size.height < Self.phoneSize.height
+        let preferredScale = short ? max(Self.minDuoScale, size.height / Self.phoneSize.height)
+            : BottomChrome.isPad ? min(Pad.scale, max(1, size.width / Self.phoneSize.width)) : 1
+        // Handle, two slider hit areas, transport and toolbar. Leave the title's
+        // measured height intact as Dynamic Type changes.
+        let controls: CGFloat = 11 + 2 * 44 + 60 + 44
+        let bottomGap: CGFloat = RemoteLink.shared.bandText == nil ? 8 : 26
+        let fixedHeight = controls + timeLabelHeight + (songInfoHeight ?? 51) + bottomGap
+        let safeHeight = size.height - max(safeTop, 12) - max(safeBottom, 12)
+        // A very short multitasking window must still fit all five transport buttons.
+        let minimumGaps: CGFloat = 42
+        let minimumTransportWidth: CGFloat = 4 * 44 + 64
+        let scale = max(0.1, min(preferredScale, safeHeight / (fixedHeight + minimumGaps + minimumTransportWidth)))
+        let height = size.height / scale
+        let room = lyricsBeside ? size.width / 2 : max(0, size.width - safeSides.left - safeSides.right)
+        let column = BottomChrome.isPad ? max(Self.columnWidth, Self.columnWidth * height / Self.phoneSize.height) : Self.columnWidth
+        let width = min(room / scale, column)
+        let remaining = safeHeight / scale - fixedHeight
+        let artSize = min(width * 0.84, max(0, remaining - minimumGaps))
+        // Four gaps around the controls and a slightly larger one below the cover.
+        let gap = max(4, (remaining - artSize) / 5.5)
+        return playerView(song: song, width: width, artSize: artSize, gap: gap)
+            .padding(.top, max(safeTop, 12) / scale)
+            .padding(.bottom, max(safeBottom, 12) / scale + bottomGap)
+            .frame(width: width, height: height)
+            .scaleEffect(scale)
+            .frame(width: width * scale, height: size.height)
     }
 
-    @ViewBuilder
-    private func playerView(song: Song, width w: CGFloat, artSize: CGFloat,
-                            duoInsets: (top: CGFloat, bottom: CGFloat)? = nil) -> some View {
-        let duo = duoInsets != nil
+    private func playerView(song: Song, width w: CGFloat, artSize: CGFloat, gap: CGFloat) -> some View {
+        let inset = (w - artSize) / 2
+        return VStack(spacing: 0) {
+            Capsule()
+                .fill(.white.opacity(0.45))
+                .frame(width: 38, height: 5)
+                .padding(.top, 6)
+                .padding(.bottom, gap)
+                .accessibilityHidden(true)
 
-        VStack(spacing: 0) {
-            if let duoInsets {
-                // As much room above the playback source as under it — and as much with the
-                // lyrics or queue open as with the artwork, which otherwise take the gaps.
-                Spacer(minLength: showLyrics ? max(duoInsets.top, duoSourceGap) : duoInsets.top)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                        if !showLyrics, height > 0 { duoSourceGap = height }
-                    }
-            } else {
-                Spacer().frame(height: max(safeTop, 20) + 24)
-            }
-
-            // Playing from source indicator (above cover art)
-            if player.isNonstop {
-                // Nonstop has no page of its own: its sign alone, and a tap shows what comes next.
-                Button { showQueue() } label: {
-                    Image(systemName: "infinity")
-                        .font(.footnote.weight(.regular))
-                        .foregroundStyle(.white.opacity(0.5))
-                        .frame(minWidth: 44, minHeight: 20)
-                }
-                .accessibilityLabel(Text("Nonstop"))
-                .padding(.bottom, duo ? 0 : 4)
-            } else if player.playbackSource != .unknown {
-                Button {
-                    handlePlaybackSourceTap(player.playbackSource)
-                } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: player.playbackSource.systemImage)
-                            .font(.caption2)
-                        Text(player.playbackSource.displayName)
-                            .font(.caption)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                    }
-                    .foregroundStyle(.white.opacity(0.5))
-                    .frame(maxWidth: w - 80)
-                }
-                .disabled(!player.playbackSource.isNavigable)
-                .padding(.bottom, duo ? 0 : 4)
-            }
-
-            Spacer(minLength: duoInsets.map { showLyrics ? max($0.top, duoSourceGap) : $0.top } ?? 4)
-
-            // Everything from the artwork down to the title sits in a container of FIXED
-            // height, measured once from the normal state. Opening lyrics rearranges what is
-            // inside it — the artwork shrinks into a header, the title block fades out, the
-            // lyrics take the space both vacate — but the container's own height never moves,
-            // so the playback source above and the transport controls below stay put.
-            VStack(spacing: 0) {
             // ONE artwork view for both states. It stays at the same place in the tree and
             // only its SIZE changes, so SwiftUI animates the frame and the picture genuinely
             // contracts on its way to the corner.
@@ -549,20 +486,22 @@ struct NowPlayingView: View {
             //
             // The small title of the lyrics header lives inside artworkView, underneath the
             // cover — see there for why.
-            artworkView(song: song, size: showLyrics ? Self.lyricsArtSize : artSize, slideWidth: w)
+            artworkView(song: song, size: showLyrics ? Self.lyricsArtSize : artSize, heroSize: artSize, slideWidth: w)
                 .frame(maxWidth: .infinity, alignment: showLyrics ? .leading : .center)
                 // Facing the small title, at the far end of the header.
                 .overlay(alignment: .trailing) {
-                    if showLyrics && !queueInline && translator.isAvailable {
-                        translateButton
-                            // A quick fade on close, done before the cover grows back over this
-                            // corner: the slower one let it visibly slide underneath.
-                            .transition(.asymmetric(
-                                insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)),
-                                removal: .opacity.animation(.easeOut(duration: 0.1))))
+                    if showLyrics {
+                        HStack(spacing: 4) {
+                            if !queueInline && translator.isAvailable { translateButton }
+                            songActions(song)
+                        }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerActionsWidth = $0 }
+                        .transition(.asymmetric(
+                            insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.15)),
+                            removal: .opacity.animation(.easeOut(duration: 0.1))))
                     }
                 }
-                .padding(.horizontal, horizontalPadding)
+                .padding(.horizontal, inset)
                 .padding(.bottom, showLyrics ? 14 : 0)
                 .offset(x: showLyrics ? 0 : coverDragOffset)
                 .gesture(showLyrics ? nil : coverDragGesture)
@@ -570,10 +509,6 @@ struct NowPlayingView: View {
                 .zIndex(1)
 
             if showLyrics {
-                // Takes whatever the artwork and the title block give up. The container
-                // is height-locked, so this expands into exactly the space they vacate.
-                // Fading in once the cover has mostly shrunk, so the first rows don't show
-                // around it on the way.
                 Group {
                     if queueInline { inlineQueueList } else { fadedLyrics }
                 }
@@ -582,7 +517,8 @@ struct NowPlayingView: View {
                     removal: .opacity.animation(.easeOut(duration: 0.12))))
             }
 
-            Spacer().frame(height: duo ? Self.duoGaps.title : 20)
+            Spacer(minLength: showLyrics ? 0 : 10)
+                .frame(maxHeight: showLyrics ? 0 : .infinity)
 
             // Song info — hidden while lyrics are open, where the header already shows the
             // title and artist. Its height is what lets the lyrics breathe.
@@ -595,40 +531,45 @@ struct NowPlayingView: View {
             // modifier to its child, putting both transitions back on one view. Collapsing
             // it keeps a single stable identity instead. The opacity is the fade; the height
             // is what gives the lyrics their room.
-            VStack(spacing: 4) {
-                if let albumId = song.albumId {
-                    Button {
-                        player.pendingAlbumId = albumId
-                        player.isShowingNowPlaying = false
-                    } label: {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 3) {
+                    if let albumId = song.albumId {
+                        Button {
+                            player.pendingAlbumId = albumId
+                            player.isShowingNowPlaying = false
+                        } label: {
+                            MarqueeText(text: displayTitle(for: song),
+                                        font: .title2.bold(),
+                                        color: .white, alignment: .leading,
+                                        isActive: !showLyrics)
+                        }
+                    } else {
                         MarqueeText(text: displayTitle(for: song),
                                     font: .title2.bold(),
-                                    color: .white,
+                                    color: .white, alignment: .leading,
                                     isActive: !showLyrics)
                     }
-                } else {
-                    MarqueeText(text: displayTitle(for: song),
-                                font: .title2.bold(),
-                                color: .white,
-                                isActive: !showLyrics)
+                    TappableArtistText(
+                        artistString: song.artist ?? String(localized: "Unknown Artist"),
+                        primaryArtistId: song.artistId,
+                        font: .body,
+                        foregroundStyle: AnyShapeStyle(.white.opacity(0.7)),
+                        tappableStyle: AnyShapeStyle(.white.opacity(0.7)),
+                        onNavigate: { artistId in
+                            player.pendingArtistId = artistId
+                            player.isShowingNowPlaying = false
+                        },
+                        scrolls: true,
+                        scrollsNow: !showLyrics
+                    )
                 }
-                TappableArtistText(
-                    artistString: song.artist ?? String(localized: "Unknown Artist"),
-                    primaryArtistId: song.artistId,
-                    font: .body,
-                    foregroundStyle: AnyShapeStyle(.white.opacity(0.7)),
-                    tappableStyle: AnyShapeStyle(.white.opacity(0.7)),
-                    onNavigate: { artistId in
-                        player.pendingArtistId = artistId
-                        player.isShowingNowPlaying = false
-                    },
-                    scrolls: true,
-                    scrollsNow: !showLyrics
-                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .clipped()
+                if !showLyrics { songActions(song) }
             }
-            .frame(maxWidth: .infinity, alignment: .center)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, horizontalPadding)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, inset)
             .id("songinfo-\(song.id)")
             // Same travel and same drag rate as the artwork above: title and cover are
             // one object as far as the eye is concerned, and the old 80 pt / half-speed
@@ -649,90 +590,17 @@ struct NowPlayingView: View {
             // Unclipped on purpose: the title rides the collapsing frame down as it fades,
             // and back up as it returns — the move is the transition. Clipped to the frame
             // once, it was wiped away top to bottom like a blind instead.
-            // Blurred as it fades, so the title passing over the year row on its way down
-            // reads as dissolving rather than as sharp text sliding across other text.
             .blur(radius: showLyrics ? 12 : 0)
             .opacity(showLyrics ? 0 : 1)
             // It still owns a coordinate space once collapsed, it just has no height —
             // so make sure nothing invisible can be tapped.
             .allowsHitTesting(!showLyrics)
-            }
-            // Locked *only* while the lyrics are open. That is the only thing the lock is
-            // for — stopping the HUD below from moving when the artwork shrinks and the
-            // title block collapses. With the lyrics closed the region should simply be its
-            // natural size, and constraining it then bought nothing.
-            //
-            // It used to be locked at all times, with the measurement taken outside the
-            // lock, so the value could only ever confirm itself: a single transient
-            // under-measurement — the sheet mid-presentation, artwork not yet sized —
-            // latched permanently. `.frame(height:)` does not clip, so the region went on
-            // drawing content taller than the box it claimed, and the year row, scrubber and
-            // transport rode up over the artwork. Reopening the view or switching tabs only
-            // appeared to fix it: it discarded the state and re-measured from scratch.
-            //
-            // `.frame(height:)` also centres its content unless told otherwise, which pushed
-            // the header down the locked box instead of pinning it to the top.
-            .frame(height: showLyrics && !duo ? mediaRegionHeight.map { $0 + (hideControls ? controlsHeight : 0) } : nil,
-                   alignment: .top)
-            // On the Duo's short screens the column is a fixed height already, so the lyrics
-            // take whatever the gaps around them don't need, rather than a height measured
-            // from the other state that left them a sliver between two stretched gaps.
-            .frame(maxHeight: showLyrics && duo ? .infinity : nil, alignment: .top)
-            .layoutPriority(showLyrics && duo ? 1 : 0)
-            // Recorded only in the normal state — that layout is the reference the lyrics
-            // state has to match — which is now also the only state where nothing is
-            // constraining it, so this reads the true natural height.
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                if !showLyrics, height > 0 { mediaRegionHeight = height }
-            }
+            .accessibilityHidden(showLyrics)
 
-            // Year + genre + favourite + menu row
-            HStack {
-                if song.year != nil || song.genre != nil {
-                    HStack(spacing: 4) {
-                        if let year = song.year {
-                            Text(String(year)).font(.caption).foregroundStyle(.white.opacity(0.5))
-                        }
-                        if song.year != nil && song.genre != nil {
-                            Text("·").font(.caption).foregroundStyle(.white.opacity(0.5))
-                        }
-                        if let genre = song.genre {
-                            Button {
-                                player.pendingGenreName = genre
-                                player.isShowingNowPlaying = false
-                            } label: {
-                                Text(genre).font(.caption).foregroundStyle(.white.opacity(0.5)).lineLimit(1)
-                            }
-                        }
-                    }
-                }
-                Spacer()
-                SongActionsRow(
-                    song: song,
-                    showLyrics: showLyrics && !queueInline,
-                    accentColor: accentColor,
-                    showAddToPlaylist: $showAddToPlaylist,
-                    showCredits: $showCredits,
-                    showEqualizer: $showEqualizer
-                )
-                .equatable()
-            }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.top, 2)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !hideControls { yearRowHeight = $0 } }
-            .modifier(FoldAway(hidden: hideControls))
-
-            progressAndControls
-                .padding(.horizontal, horizontalPadding)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !hideControls { transportHeight = $0 } }
+            progressAndControls(gap: gap)
+                .padding(.horizontal, inset)
+                .padding(.top, gap * 0.2)
                 .modifier(FoldAway(hidden: hideControls))
-
-            // Held at its artwork-mode height with lyrics open, which otherwise take it and
-            // drop the timeline and transport towards the toolbar.
-            Spacer(minLength: duo ? (showLyrics ? max(Self.duoGaps.toolbar, duoToolbarGap) : Self.duoGaps.toolbar) : nil)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-                    if duo, !showLyrics, height > 0 { duoToolbarGap = height }
-                }
 
             // Bottom toolbar. Under the alpha auto-hide setting it collapses to a small
             // glass handle and expands from the centre on demand.
@@ -742,6 +610,7 @@ struct NowPlayingView: View {
             // are and nothing above it shifts when the bar comes and goes.
             ZStack {
                 optionsBar
+                    .padding(.horizontal, inset)
                     .scaleEffect(x: optionsBarShown ? 1 : 0.02, anchor: .center)
                     .opacity(optionsBarShown ? 1 : 0)
                     .allowsHitTesting(optionsBarShown)
@@ -750,9 +619,21 @@ struct NowPlayingView: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.8)))
                 }
             }
-            .padding(.bottom, duoInsets?.bottom ?? max(safeBottom, 20) + 40)
+            .frame(height: 44)
+            .padding(.top, gap)
         }
         .frame(width: w)
+    }
+
+    private func songActions(_ song: Song) -> some View {
+        SongActionsRow(song: song, showLyrics: showLyrics && !queueInline,
+                       accentColor: accentColor, radioUnavailable: radioUnavailable,
+                       startRadio: startRadio, openSource: handlePlaybackSourceTap,
+                       showSleepTimer: $showSleepTimerSheet, showShare: $showShareSheet,
+                       showAddToPlaylist: $showAddToPlaylist, showCredits: $showCredits,
+                       showEqualizer: $showEqualizer)
+            .equatable()
+            .fixedSize(horizontal: true, vertical: false)
     }
 
     /// Shown when the bar is collapsed. Its width matches the span between the midpoint of
@@ -810,17 +691,24 @@ struct NowPlayingView: View {
         isEffectivelyOffline || player.currentSong?.isPreview == true
     }
 
-    /// Lyrics, radio, queue, sleep timer, output and sharing, each a tap away, in the
-    /// order chosen in Settings and without the ones switched off there.
     private var optionsBar: some View {
-            HStack {
-                Spacer()
-                ForEach(PlayerButton.layout(playerButtons).filter(\.shown).map(\.button)) { button in
-                    optionsButton(button)
-                    Spacer()
-                }
+        HStack(spacing: 0) {
+            ForEach(PlayerButton.layout(playerButtons).filter(\.shown).map(\.button)) { button in
+                optionsButton(button)
+                    .frame(maxWidth: .infinity)
             }
-            .padding(.horizontal, horizontalPadding)
+        }
+    }
+
+    private func startRadio() {
+        guard let current = player.currentSong else { return }
+        if player.radioPlaylistName == "Radio: \(current.title)" && !player.radioPlaylistSongs.isEmpty {
+            existingRadioPlaylistId = nil
+            existingRadioPlaylistName = player.radioPlaylistName
+            showRadioExistsDialog = true
+        } else {
+            Task { await checkForSavedRadio(song: current) }
+        }
     }
 
     @ViewBuilder private func optionsButton(_ button: PlayerButton) -> some View {
@@ -842,54 +730,21 @@ struct NowPlayingView: View {
                 Image(systemName: lyricsUp ? "quote.bubble.fill" : "quote.bubble")
                     .font(.title2)
                     .foregroundStyle(lyricsUp ? accentColor : .white.opacity(0.6))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel(lyricsUp ? "Hide lyrics" : "Show lyrics")
-        case .radio:
-            Button {
-                if let current = player.currentSong {
-                    // Check if in-memory radio is specifically FOR this song
-                    let radioNameForSong = "Radio: \(current.title)"
-                    if player.radioPlaylistName == radioNameForSong && !player.radioPlaylistSongs.isEmpty {
-                        existingRadioPlaylistId = nil
-                        existingRadioPlaylistName = player.radioPlaylistName
-                        showRadioExistsDialog = true
-                    } else {
-                        // Check saved playlists on server for this song's radio
-                        Task { await checkForSavedRadio(song: current) }
-                    }
-                }
-            } label: {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.title2)
-                    .foregroundStyle(.white.opacity(radioUnavailable ? 0.25 : 0.6))
-            }
-            .disabled(radioUnavailable)
-            .accessibilityLabel("Start radio from this song")
         case .queue:
             Button { showQueue() } label: {
                 Image(systemName: "list.bullet")
                     .font(.title2)
                     .foregroundStyle((lyricsBeside ? queueBeside : showLyrics && queueInline) ? accentColor : .white.opacity(0.6))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
             }
             .accessibilityLabel("Show queue")
-        case .sleep:
-            Button {
-                showSleepTimerSheet = true
-            } label: {
-                Image(systemName: player.sleepTimerActive ? "moon.fill" : "moon.zzz")
-                    .font(.title2)
-                    .foregroundStyle(player.sleepTimerActive ? accentColor : .white.opacity(0.6))
-            }
-            .accessibilityLabel(player.sleepTimerActive ? "Sleep timer active" : "Sleep timer")
         case .output:
             AudioOutputButtonWrapper(accentColor: accentColor)
-        case .share:
-            Button { showShareSheet = true } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.title2)
-                    .foregroundStyle(.white.opacity(0.6))
-            }
-            .accessibilityLabel("Share song")
         }
     }
 
@@ -959,8 +814,7 @@ struct NowPlayingView: View {
     /// Deliberately NOT two views swapped by a transition: keeping one identity is what lets
     /// the frame animate between hero and header, and it also preserves the song-change
     /// slide, which a geometry match would have suppressed.
-    private func artworkView(song: Song, size: CGFloat, slideWidth w: CGFloat) -> some View {
-        let heroSize = w - horizontalPadding * 2   // the full-size artwork, as in playerView
+    private func artworkView(song: Song, size: CGFloat, heroSize: CGFloat, slideWidth w: CGFloat) -> some View {
 
         return ZStack {
             // The corner scales with the cover: a fixed 12 points rounded the 44-point
@@ -1004,7 +858,7 @@ struct NowPlayingView: View {
             if showLyrics {
                 lyricsHeaderText(song: song)
                     .frame(width: max(0, heroSize - Self.lyricsArtSize - Self.lyricsTitleGap
-                                          - (translator.isAvailable ? Self.translateButtonRoom : 0)),
+                                          - headerActionsWidth - 8),
                            height: Self.lyricsArtSize, alignment: .leading)
                     .padding(.leading, Self.lyricsArtSize + Self.lyricsTitleGap)
                     .transition(UncoveredByArtwork(coveredEdge: heroSize,
@@ -1012,10 +866,8 @@ struct NowPlayingView: View {
             }
         }
         // The paused-state shrink is a hero gesture; at 44pt it would just look like a
-        // glitch, so it only applies at full size. It scales the title underneath too: the
-        // title only stays hidden if it shrinks with the cover. Opened while paused, the
-        // cover starts at 85% and an unscaled title would already poke out above it.
-        .scaleEffect(showLyrics || player.isPlaying ? 1.0 : 0.85)
+        // glitch, so it only applies at full size.
+        .scaleEffect(showLyrics || player.isPlaying ? 1.0 : 0.96)
         .animation(.spring(response: 0.5, dampingFraction: 0.7), value: player.isPlaying)
     }
 
@@ -1486,8 +1338,8 @@ struct NowPlayingView: View {
     @ViewBuilder
     // MARK: - Progress + Controls
 
-    private var progressAndControls: some View {
-        VStack(spacing: 8) {
+    private func progressAndControls(gap: CGFloat) -> some View {
+        VStack(spacing: 0) {
             BufferedProgressBar(
                 currentTime: player.currentTime,
                 duration: player.duration,
@@ -1500,38 +1352,55 @@ struct NowPlayingView: View {
                 loading: player.isBuffering
             )
 
-            HStack(spacing: 36) {
+            HStack(spacing: 0) {
                 Button { player.toggleShuffle() } label: {
                     Image(systemName: "shuffle").font(.title3)
-                        .frame(minWidth: 32, minHeight: 32)
+                        .frame(minWidth: 44, minHeight: 44)
                         .foregroundStyle(player.isShuffled ? accentColor : .white.opacity(0.7))
                 }
                 .accessibilityLabel("Shuffle \(player.isShuffled ? "on" : "off")")
+                Spacer(minLength: 0)
                 Button {
                     player.previous()
                 } label: {
                     Image(systemName: "backward.fill").font(.title).foregroundStyle(.white)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Previous track")
+                Spacer(minLength: 0)
                 Button { player.togglePlayPause() } label: {
                     Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
                         .font(.system(size: 50)).foregroundStyle(.white)
                 }
                 .accessibilityLabel(player.isPlaying ? "Pause" : "Play")
+                Spacer(minLength: 0)
                 Button {
                     player.next()
                 } label: {
                     Image(systemName: "forward.fill").font(.title).foregroundStyle(.white)
+                        .frame(minWidth: 44, minHeight: 44)
                 }
                 .accessibilityLabel("Next track")
+                Spacer(minLength: 0)
                 Button { player.cycleRepeat() } label: {
                     Image(systemName: player.repeatMode.systemImage).font(.title3)
-                        .frame(minWidth: 32, minHeight: 32)
+                        .frame(minWidth: 44, minHeight: 44)
                         .foregroundStyle(player.repeatMode == .off ? .white.opacity(0.7) : accentColor)
                 }
                 .accessibilityLabel("Repeat \(player.repeatMode == .off ? "off" : player.repeatMode == .all ? "all" : "one")")
             }
-            .padding(.top, 8)
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
+            .padding(.vertical, gap)
+
+            HStack(spacing: 12) {
+                Image(systemName: "speaker.fill").accessibilityHidden(true)
+                PlayerVolumeBar { frame in
+                    if dragOffset == 0 { volumeHitArea = frame }
+                }
+                Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
+            }
+            .font(.subheadline)
+            .foregroundStyle(.white.opacity(0.75))
         }
     }
 
@@ -1764,18 +1633,23 @@ struct NowPlayingView: View {
                     Image(uiImage: img)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
-                        .blur(radius: 130)
+                        .blur(radius: min(geo.size.width, geo.size.height) * 0.21)
                         .scaleEffect(1.5)
                         // Darkening alone turns a pastel into a dusty grey; the cover's
                         // colour is lifted by as much as it's deepened.
-                        .saturation(backdropTone.saturation)
+                        .saturation(1.45 * backdropTone.saturation)
                         .overlay(Color.black.opacity(backdropTone.veil))
                     // If cover is too dark, blend in the most vibrant color
                     if let vibrant = backdropTone.vibrant {
-                        vibrant.opacity(0.4)
+                        LinearGradient(colors: [vibrant.opacity(0.5), vibrant.opacity(0.15)],
+                                       startPoint: .topLeading, endPoint: .bottomTrailing)
                             .blendMode(.screen)
                     }
                 }
+            }
+            .overlay {
+                LinearGradient(colors: [.clear, .black.opacity(0.12), .black.opacity(0.36)],
+                               startPoint: .top, endPoint: .bottom)
             }
             .drawingGroup() // Flatten to bitmap — prevents per-frame recomposite flicker
             .ignoresSafeArea(.all)
@@ -1783,37 +1657,29 @@ struct NowPlayingView: View {
             // also stripped the dismiss slide, so a quick swipe down dropped the backdrop at
             // once and left the player floating over Home.
             .animation(nil, value: backgroundImage)
-            .task(id: song.coverArt) {
+            .task(id: song.coverArt ?? song.albumId) {
                 await loadBackgroundImage(for: song)
             }
     }
 
     private func loadBackgroundImage(for song: Song) async {
-        guard let coverArt = song.coverArt, ServerManager.shared.currentServer != nil else {
+        guard let coverArt = song.coverArt ?? song.albumId, ServerManager.shared.currentServer != nil else {
             backgroundImage = nil
             backdropTone = .plain
             return
         }
         let key = "\(coverArt)_bg"
         if let cached = ArtworkCache.shared.image(for: key) {
-            let tone = await Self.backdropTone(of: cached)
-            await MainActor.run {
-                backgroundImage = cached
-                backdropTone = tone
-            }
+            await applyBackground(cached)
             return
         }
         // Show ANY already-cached size of this cover immediately (it's heavily blurred
         // anyway) so the background never flashes empty while the dedicated bitmap loads —
         // the same progressive trick the foreground cover uses.
-        if let anySize = ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt)
-            ?? song.albumId.flatMap({ ArtworkCache.shared.cachedImageAnySize(forCoverArt: $0) }) {
-            let tone = await Self.backdropTone(of: anySize)
-            await MainActor.run {
-                backgroundImage = anySize
-                backdropTone = tone
-            }
-        }
+        let anySize = ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt)
+            ?? song.albumId.flatMap { ArtworkCache.shared.cachedImageAnySize(forCoverArt: $0) }
+        if let anySize { await applyBackground(anySize) }
+        guard !Task.isCancelled else { return }
         // Reuse the ordinary thumbnail rather than downloading a second bitmap.
         //
         // This used to fetch its own copy at the same size, through URLSession.shared — so
@@ -1823,13 +1689,21 @@ struct NowPlayingView: View {
         // already in memory (the row thumbnail and this share a bucket), and when it isn't,
         // the fetch is throttled and cached like every other cover.
         let thumbKey = "\(coverArt)_\(ArtworkCache.thumbSize)"
-        guard let img = await ArtworkCache.shared.fetchImage(
-            coverArt: coverArt, requestSize: ArtworkCache.thumbSize, key: thumbKey) else { return }
-        let tone = await Self.backdropTone(of: img)
-        await MainActor.run {
-            backgroundImage = img
-            backdropTone = tone
+        if let img = await ArtworkCache.shared.fetchImage(
+            coverArt: coverArt, requestSize: ArtworkCache.thumbSize, key: thumbKey) {
+            await applyBackground(img)
+        } else if anySize == nil && !Task.isCancelled {
+            backgroundImage = nil
+            backdropTone = .plain
         }
+    }
+
+    private func applyBackground(_ image: UIImage) async {
+        let tone = await Self.backdropTone(of: image)
+        // A fast skip may have replaced this cover during the colour analysis.
+        guard !Task.isCancelled else { return }
+        backgroundImage = image
+        backdropTone = tone
     }
 
     /// Runs the pixel analysis off the main thread.
@@ -1907,11 +1781,7 @@ struct NowPlayingView: View {
         ))
     }
 
-    private func formatTime(_ time: TimeInterval) -> String {
-        guard !time.isNaN && !time.isInfinite else { return "0:00" }
-        let t = max(0, time)
-        return String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)
-    }
+
 }
 
 // MARK: - Lyrics header title reveal
@@ -1938,34 +1808,63 @@ private struct UncoveredByArtwork: Transition {
     }
 }
 
+/// Use the same expanding track for the active audio route and linked Aura devices.
+private struct PlayerVolumeBar: View {
+    @Environment(AudioPlayer.self) private var player
+    @State private var systemVolume = Double(AVAudioSession.sharedInstance().outputVolume)
+    let onHitAreaChange: (CGRect) -> Void
+
+    var body: some View {
+        let local = RemoteLink.shared.connected == nil
+        BufferedProgressBar(
+            currentTime: local ? systemVolume : player.volume,
+            duration: 1,
+            onSeek: { level in
+                if local {
+                    RemoteLink.setSystemVolume(Float(level))
+                } else {
+                    player.volume = level
+                }
+            },
+            onHitAreaChange: onHitAreaChange,
+            isVolume: true
+        )
+        .onReceive(AVAudioSession.sharedInstance().publisher(for: \.outputVolume)
+            .receive(on: DispatchQueue.main)) { systemVolume = Double($0) }
+    }
+}
+
 // MARK: - Song Actions Row (isolated from progress re-renders)
 
 /// Extracted view so the Menu doesn't re-render on every progress tick.
-/// Only reads `currentSong` and `lyricsSource` from AudioPlayer — NOT progress/currentTime.
 /// Equatable, and `.equatable()` where it is placed: Now Playing redraws each time the
 /// elapsed time moves, and a fresh row every second made an open menu blink. Its own
 /// reads of the player still refresh it; the bindings always point at the same state.
 struct SongActionsRow: View, Equatable {
     static func == (a: Self, b: Self) -> Bool {
         a.song == b.song && a.showLyrics == b.showLyrics && a.accentColor == b.accentColor
+            && a.radioUnavailable == b.radioUnavailable
     }
 
     let song: Song
     let showLyrics: Bool
     let accentColor: Color
+    let radioUnavailable: Bool
+    let startRadio: () -> Void
+    let openSource: (PlaybackSource) -> Void
+    @Binding var showSleepTimer: Bool
+    @Binding var showShare: Bool
     @Binding var showAddToPlaylist: Bool
     @Binding var showCredits: Bool
     @Binding var showEqualizer: Bool
 
     @Environment(AudioPlayer.self) private var player
-    @State private var heartPop = false
+    @State private var starPop = false
     @State private var showSync = false
     @State private var syncByEar = false
 
     private var isStarred: Bool { player.currentSong?.isStarred ?? false }
 
-    /// The heart, with the two pieces of feedback the plain icon was missing.
-    ///
     /// Starring is a server round-trip that can take seconds. With no visible state the
     /// only signal was "nothing happened", so the natural reaction was to tap again and
     /// again. It now pulses and refuses further taps while the call is in flight, and
@@ -1973,18 +1872,18 @@ struct SongActionsRow: View, Equatable {
     private var favoriteButton: some View {
         ZStack {
             if player.isTogglingFavorite {
-                Image(systemName: "heart.fill")
+                Image(systemName: "star.fill")
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.75))
                     .symbolEffect(.pulse, options: .repeating)
             } else {
-                Image(systemName: isStarred ? "heart.fill" : "heart")
+                Image(systemName: isStarred ? "star.fill" : "star")
                     .font(.title3)
-                    .foregroundStyle(isStarred ? accentColor : .white.opacity(0.7))
-                    .scaleEffect(heartPop ? 1.35 : 1)
+                    .foregroundStyle(isStarred ? Color.white : .white.opacity(0.8))
+                    .scaleEffect(starPop ? 1.35 : 1)
             }
         }
-        .frame(width: 36, height: 36)
+        .frame(width: 44, height: 44)
         .contentShape(Rectangle())
         .onTapGesture {
             guard !player.isTogglingFavorite else { return }
@@ -2005,24 +1904,90 @@ struct SongActionsRow: View, Equatable {
                             : (isStarred ? "Remove from favourites" : "Add to favourites"))
         .onChange(of: player.favoriteCelebration) { _, _ in
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { heartPop = true }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { starPop = true }
             Task {
                 try? await Task.sleep(for: .milliseconds(220))
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { heartPop = false }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { starPop = false }
             }
         }
     }
 
     var body: some View {
-        if song.isPreview {
-            HStack(spacing: 6) {
+        HStack(spacing: 2) {
+            if song.isPreview {
+                previewBadge
+                    .lineLimit(1)
+                    .frame(maxWidth: 86)
                 #if !APPSTORE_BUILD
                 if ReleaseFetcher.shared.isAvailable { getButton }
                 #endif
-                previewBadge
+            } else {
+                favoriteButton
             }
-        } else {
-            actions
+            Menu {
+                Section {
+                    Button { showCredits = true } label: {
+                        Label("Song Info", systemImage: "info.circle")
+                    }
+                    if let albumId = song.albumId {
+                        Button {
+                            player.pendingAlbumId = albumId
+                            player.isShowingNowPlaying = false
+                        } label: {
+                            Label("Go to Album", systemImage: "square.stack")
+                        }
+                    }
+                    if let artistId = song.artistId {
+                        Button {
+                            player.pendingArtistId = artistId
+                            player.isShowingNowPlaying = false
+                        } label: {
+                            Label("Go to Artist", systemImage: "person")
+                        }
+                    }
+                    if let source = additionalSource {
+                        Button { openSource(source) } label: {
+                            Label(source.displayName, systemImage: source.systemImage)
+                        }
+                    }
+                    Button { showShare = true } label: {
+                        Label("Share song", systemImage: "square.and.arrow.up")
+                    }
+                }
+                Section {
+                    Button { showSleepTimer = true } label: {
+                        Label(player.sleepTimerActive ? "Sleep timer active" : "Sleep Timer",
+                              systemImage: player.sleepTimerActive ? "moon.fill" : "moon.zzz")
+                    }
+                    if !song.isPreview {
+                        Button(action: startRadio) {
+                            Label("Start radio from this song", systemImage: "antenna.radiowaves.left.and.right")
+                        }
+                        .disabled(radioUnavailable)
+                    }
+                }
+                if !song.isPreview { libraryActions }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(.white.opacity(0.14), in: Circle())
+            }
+            .accessibilityLabel("More options")
+        }
+        .fullScreenCover(isPresented: $showSync) {
+            LyricsSyncView(song: song, lines: player.lyrics, listensOnOpen: syncByEar)
+        }
+    }
+
+    private var additionalSource: PlaybackSource? {
+        let source = player.playbackSource
+        switch source {
+        case .genre, .queue, .autoplay: return nil
+        case .album(let id, _) where id == song.albumId: return nil
+        case .artist(let id, _) where id == song.artistId: return nil
+        default: return source.isNavigable ? source : nil
         }
     }
 
@@ -2067,132 +2032,116 @@ struct SongActionsRow: View, Equatable {
     private var getButton: some View {
         let fetch = releaseFetch
         let isOn = fetch != nil && fetch?.stage != .failed
-        return Image(systemName: isOn ? "heart.fill" : "heart")
+        return Image(systemName: isOn ? "star.fill" : "star")
             .font(.title3)
-            .foregroundStyle(isOn ? accentColor : .white.opacity(0.7))
+            .foregroundStyle(isOn ? Color.white : .white.opacity(0.8))
             .symbolEffect(.pulse, options: .repeating, isActive: fetch?.isActive == true)
-            .scaleEffect(heartPop ? 1.35 : 1)
+            .scaleEffect(starPop ? 1.35 : 1)
             .frame(width: 36, height: 36)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !isOn else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 ReleaseFetcher.shared.get(preview: song)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { heartPop = true }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { starPop = true }
                 Task {
                     try? await Task.sleep(for: .milliseconds(220))
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { heartPop = false }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { starPop = false }
                 }
             }
             .accessibilityLabel(isOn ? "Getting this song" : "Like, and get this song")
     }
     #endif
 
-    private var actions: some View {
-        HStack(spacing: 2) {
-            favoriteButton
-            Menu {
-                // In the menu rather than beside the heart, where it weighed on the row.
-                if player.isNonstop {
-                    Button(role: .destructive) {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        player.dislikeNonstopSong()
-                    } label: {
-                        Label("Not for me", systemImage: "hand.thumbsdown")
-                    }
+    @ViewBuilder private var libraryActions: some View {
+        if player.isNonstop {
+            Section("Nonstop") {
+                Button(role: .destructive) {
+                    UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                    player.dislikeNonstopSong()
+                } label: {
+                    Label("Not for me", systemImage: "hand.thumbsdown")
                 }
-                ControlGroup {
-                    Button { player.playNext(song) } label: {
-                        Label("Play Next", systemImage: "text.insert")
-                    }
-                    Button { player.addToQueue(song) } label: {
-                        Label("Add to Queue", systemImage: "text.append")
-                    }
-                    Button { showAddToPlaylist = true } label: {
-                        Label("Add to Playlist", systemImage: "text.badge.plus")
-                    }
-                }
-                .controlGroupStyle(.compactMenu)
-                if showLyrics {
-                    // Lyrics with no timing at all: the phone can time them by listening.
-                    if !player.lyrics.isEmpty, player.lyrics.allSatisfy({ $0.time == nil }) {
-                        Button {
-                            syncByEar = true
-                            showSync = true
-                        } label: {
-                            Label("Sync Automatically", systemImage: "waveform")
-                        }
-                    }
-                    Button {
-                        syncByEar = false
-                        showSync = true
-                    } label: {
-                        Label("Sync Lyrics", systemImage: "timer")
-                    }
-                    .disabled(player.lyrics.isEmpty)
-                    Button { player.refetchLyrics() } label: {
-                        Label("Refetch Lyrics", systemImage: "arrow.clockwise")
-                    }
-                }
-                if !song.isPreview { SongRatingMenu(songs: [song]) }
-                Button { showCredits = true } label: {
-                    Label("Song Info", systemImage: "info.circle")
-                }
-                Button { showEqualizer = true } label: {
-                    Label("Equalizer", systemImage: "slider.vertical.3")
-                }
-                // A semitone at a time, speed and all, as on a turntable.
-                ControlGroup {
-                    Button { player.pitchSemitones -= 1 } label: {
-                        Label("Down", systemImage: "minus")
-                    }
-                    .disabled(player.pitchSemitones <= -6)
-                    Button { player.pitchSemitones = 0 } label: {
-                        if player.pitchSemitones == 0 {
-                            Text("Pitch")
-                        } else {
-                            Text(player.pitchSemitones.formatted(.number.sign(strategy: .always())))
-                        }
-                    }
-                    Button { player.pitchSemitones += 1 } label: {
-                        Label("Up", systemImage: "plus")
-                    }
-                    .disabled(player.pitchSemitones >= 6)
-                }
-                .menuActionDismissBehavior(.disabled)
-                if SharePlay.shared.isActive {
-                    Button { SharePlay.shared.leave() } label: {
-                        Label("Leave SharePlay", systemImage: "shareplay.slash")
-                    }
-                } else {
-                    ShareLink(item: ListenTogetherInvite(),
-                              preview: SharePreview("Listen Together on Aura")) {
-                        Label("SharePlay", systemImage: "shareplay")
-                    }
-                }
-                // Kept once downloaded, as a statement rather than an action.
-                if DownloadManager.shared.isDownloaded(song.id) {
-                    Button {} label: {
-                        Label("Downloaded", systemImage: "checkmark.circle.fill")
-                    }
-                    .tint(accentColor)
-                } else {
-                    Button {
-                        Task { await DownloadManager.shared.downloadSong(song) }
-                    } label: {
-                        Label("Download", systemImage: "arrow.down.circle")
-                    }
-                }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.7))
-                    .frame(width: 36, height: 36)
-                    .contentShape(Rectangle())
             }
         }
-        .fullScreenCover(isPresented: $showSync) {
-            LyricsSyncView(song: song, lines: player.lyrics, listensOnOpen: syncByEar)
+        ControlGroup {
+            Button { player.playNext(song) } label: {
+                Label("Play Next", systemImage: "text.insert")
+            }
+            Button { player.addToQueue(song) } label: {
+                Label("Add to Queue", systemImage: "text.append")
+            }
+            Button { showAddToPlaylist = true } label: {
+                Label("Add to Playlist", systemImage: "text.badge.plus")
+            }
+        }
+        .controlGroupStyle(.compactMenu)
+        if showLyrics {
+            // Lyrics with no timing at all: the phone can time them by listening.
+            if !player.lyrics.isEmpty, player.lyrics.allSatisfy({ $0.time == nil }) {
+                Button {
+                    syncByEar = true
+                    showSync = true
+                } label: {
+                    Label("Sync Automatically", systemImage: "waveform")
+                }
+            }
+            Button {
+                syncByEar = false
+                showSync = true
+            } label: {
+                Label("Sync Lyrics", systemImage: "timer")
+            }
+            .disabled(player.lyrics.isEmpty)
+            Button { player.refetchLyrics() } label: {
+                Label("Refetch Lyrics", systemImage: "arrow.clockwise")
+            }
+        }
+        SongRatingMenu(songs: [song])
+        Button { showEqualizer = true } label: {
+            Label("Equalizer", systemImage: "slider.vertical.3")
+        }
+        // A semitone at a time, speed and all, as on a turntable.
+        ControlGroup {
+            Button { player.pitchSemitones -= 1 } label: {
+                Label("Down", systemImage: "minus")
+            }
+            .disabled(player.pitchSemitones <= -6)
+            Button { player.pitchSemitones = 0 } label: {
+                if player.pitchSemitones == 0 {
+                    Text("Pitch")
+                } else {
+                    Text(player.pitchSemitones.formatted(.number.sign(strategy: .always())))
+                }
+            }
+            Button { player.pitchSemitones += 1 } label: {
+                Label("Up", systemImage: "plus")
+            }
+            .disabled(player.pitchSemitones >= 6)
+        }
+        .menuActionDismissBehavior(.disabled)
+        if SharePlay.shared.isActive {
+            Button { SharePlay.shared.leave() } label: {
+                Label("Leave SharePlay", systemImage: "shareplay.slash")
+            }
+        } else {
+            ShareLink(item: ListenTogetherInvite(),
+                      preview: SharePreview("Listen Together on Aura")) {
+                Label("SharePlay", systemImage: "shareplay")
+            }
+        }
+        // Kept once downloaded, as a statement rather than an action.
+        if DownloadManager.shared.isDownloaded(song.id) {
+            Button {} label: {
+                Label("Downloaded", systemImage: "checkmark.circle.fill")
+            }
+            .tint(accentColor)
+        } else {
+            Button {
+                Task { await DownloadManager.shared.downloadSong(song) }
+            } label: {
+                Label("Download", systemImage: "arrow.down.circle")
+            }
         }
     }
 }
