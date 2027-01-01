@@ -9,18 +9,20 @@ struct BufferedProgressBar: View {
     let onSeek: (Double) -> Void
     /// While true (track loading, not started), the track pulses like a skeleton.
     var loading: Bool = false
+    var barHeight: CGFloat = 7
+    /// Volume follows the finger; playback seeks only on release.
+    var continuous = false
 
     @State private var isDragging = false
     @State private var dragValue: Double = 0
 
-    private let barHeight: CGFloat = 7
     private let thumbSize: CGFloat = 22
     private let thumbSizeDragging: CGFloat = 32
     var displayProgress: Double { isDragging ? dragValue : progress }
 
     var body: some View {
         GeometryReader { geo in
-            let w = geo.size.width
+            let w = max(1, geo.size.width)
             let currentThumb = isDragging ? thumbSizeDragging : thumbSize
             ZStack(alignment: .leading) {
                 // Track background — a neutral light grey (matches the other translucent
@@ -67,6 +69,7 @@ struct BufferedProgressBar: View {
                     .onChanged { value in
                         isDragging = true
                         dragValue = max(0, min(1, value.location.x / w))
+                        if continuous { onSeek(dragValue) }
                     }
                     .onEnded { value in
                         let final = max(0, min(1, value.location.x / w))
