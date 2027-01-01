@@ -127,8 +127,7 @@ struct HomeView: View {
                         }
                     }
                 }
-            // The page, the glow at its top, and the cutting mat drawn over both.
-            .tabRootCanvas(grid: true)
+            .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $addingToPlaylist) { AddToPlaylistView(song: $0) }
             .navigationDestination(for: Album.self) { AlbumDetailView(albumId: $0.id) }

@@ -67,7 +67,7 @@ struct OfflineHomeView: View {
             .scrollIndicators(.hidden)
             .ignoresSafeArea(.container, edges: .top)
             .contentMargins(.top, TabChrome.contentTop, for: .scrollContent)
-            .tabRootCanvas(grid: true)
+            .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .offlineDestinations()
         }
@@ -234,7 +234,6 @@ struct OfflineSearchView: View {
     @Environment(AudioPlayer.self) private var player
     @State private var library = OfflineLibrary.shared
     @State private var query = ""
-    @State private var scrollY: CGFloat = 0
 
     private static let sectionLimit = 6
 
@@ -265,7 +264,7 @@ struct OfflineSearchView: View {
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.immediately)
-            .tabRootGlass(scrollY: $scrollY)
+            .tabRootGlass()
             .offlineDestinations()
         }
         .onAppear { library.refresh() }

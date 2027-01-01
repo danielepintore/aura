@@ -167,7 +167,7 @@ struct PlaylistDetailView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(ArtworkCanvas(coverArt: playlist.coverArt))
+                .background(Color.themeBg.ignoresSafeArea())
                 .scrollIndicators(.hidden)
             } else if isLoading {
                 List {

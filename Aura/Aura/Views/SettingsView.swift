@@ -59,8 +59,7 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             settingsList
-                // Grouped-list page: grey in light so the white section cards stand out.
-                .tabRootGlass(scrollY: $scrollY, page: .themeGroupedPageBg)
+                .tabRootGlass()
                 .sheet(isPresented: $showAddServer) { AddServerView() }
                 .sheet(isPresented: $showDownloadManager) {
                     NavigationStack { DownloadManagerView() }
@@ -80,7 +79,6 @@ struct SettingsView: View {
 
     @State private var scrollToEqualizer = false
     @State private var scrollToDownloads = false
-    @State private var scrollY: CGFloat = 0
     @State private var scrollToScan = false
 
     private var quickAccessGrid: some View {
@@ -150,9 +148,8 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: 84 * Pad.scale)
-            // Same card colour as the grouped sections below (white in light), not a
-            // material — a material over the grey page just reads as more grey.
-            .background(Color.themeGroupedBg)
+            // Match the grouped sections on the solid page background.
+            .background(Color.themeSecondaryBg)
             .clipShape(RoundedRectangle(cornerRadius: 16))
         }
         .buttonStyle(.plain)
@@ -185,18 +182,17 @@ struct SettingsView: View {
                 wrappedSection
                 radarSection
             }
-            // The system's grouped rows are the canvas's own shade in dark mode; lift them.
-            .listRowBackground(Color.themeGroupedBg)
+            .listRowBackground(Color.themeSecondaryBg)
             EnterRows {
                 downloadsSection
                 storageCacheSection
             }
-            .listRowBackground(Color.themeGroupedBg)
+            .listRowBackground(Color.themeSecondaryBg)
             EnterRows {
                 musicFolderSection
                 libraryScanSection
             }
-            .listRowBackground(Color.themeGroupedBg)
+            .listRowBackground(Color.themeSecondaryBg)
             EnterRows {
                 #if !APPSTORE_BUILD
                 betaFeaturesSection
@@ -208,7 +204,7 @@ struct SettingsView: View {
                 aboutSection
                 logOutSection
             }
-            .listRowBackground(Color.themeGroupedBg)
+            .listRowBackground(Color.themeSecondaryBg)
             versionFooter
         }
         .listSectionSpacing(.compact)
@@ -220,7 +216,6 @@ struct SettingsView: View {
         // Reserve room for the floating mini-player so the bottom version footer isn't
         // hidden behind it (matches LibraryView's convention).
         .safeAreaInset(edge: .bottom) { ListEndSpacer() }
-        // The page is painted by `tabRootGlass`, under its glow — see `body`.
         // Rebuilt on a theme change. Not on an accent change: the accent reaches every row
         // through the environment, and a rebuild would close the colour picker the moment
         // it first sets a custom colour.
