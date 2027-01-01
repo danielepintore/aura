@@ -44,13 +44,24 @@ final class AudioPlayer {
     /// Desktop music apps are expected to have their own fader — you set the app against
     /// everything else once and leave the system volume alone. Persisted, because a level
     /// that resets on every launch is worse than none at all.
-    // A silent fader is never kept: one saved at 0 left the app mute with nothing to raise it.
-    var volume: Double = (UserDefaults.standard.object(forKey: "aura_volume") as? Double).flatMap { $0 > 0 ? $0 : nil } ?? 1 {
+    private static var initialVolume: Double {
+        #if os(iOS)
+        // MPVolumeView controls system volume. Don't restore a second, hidden gain
+        // from builds that used the app fader on iPhone.
+        return 1
+        #else
+        return (UserDefaults.standard.object(forKey: "aura_volume") as? Double).flatMap { $0 > 0 ? $0 : nil } ?? 1
+        #endif
+    }
+
+    var volume: Double = AudioPlayer.initialVolume {
         didSet {
             // Remote, the other device's volume is shown here, never applied or kept here.
             if let remote { if !isMirroring { remote(.volume(volume)) }; return }
             applyOutputVolume()
+            #if !os(iOS)
             UserDefaults.standard.set(volume, forKey: "aura_volume")
+            #endif
         }
     }
     var isPlaying = false

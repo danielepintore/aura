@@ -1,6 +1,7 @@
 import SwiftUI
 import AVKit
 import AVFoundation
+import MediaPlayer
 
 struct NowPlayingView: View {
     @Environment(AudioPlayer.self) private var player
@@ -260,7 +261,10 @@ struct NowPlayingView: View {
         }
         .sheet(isPresented: $showCredits) {
             if let song = player.currentSong {
-                SongCreditsSheet(song: song)
+                SongCreditsSheet(song: song, openGenre: { genre in
+                    showCredits = false
+                    handlePlaybackSourceTap(.genre(name: genre))
+                })
             }
         }
         .sheet(isPresented: $showShareSheet) {
@@ -1387,19 +1391,25 @@ struct NowPlayingView: View {
 
             HStack(spacing: 12) {
                 Image(systemName: "speaker.fill").accessibilityHidden(true)
-                BufferedProgressBar(progress: player.volume, buffer: 0,
-                                    accentColor: .white.opacity(0.8),
-                                    onSeek: { player.volume = $0 }, barHeight: 5, continuous: true)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Volume")
-                    .accessibilityValue(Text(player.volume, format: .percent.precision(.fractionLength(0))))
-                    .accessibilityAdjustableAction { direction in
-                        switch direction {
-                        case .increment: player.volume = min(1, player.volume + 0.05)
-                        case .decrement: player.volume = max(0, player.volume - 0.05)
-                        @unknown default: break
+                if RemoteLink.shared.connected == nil {
+                    SystemVolumeSlider()
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 32)
+                } else {
+                    BufferedProgressBar(progress: player.volume, buffer: 0,
+                                        accentColor: .white.opacity(0.8),
+                                        onSeek: { player.volume = $0 }, barHeight: 5, continuous: true)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Volume")
+                        .accessibilityValue(Text(player.volume, format: .percent.precision(.fractionLength(0))))
+                        .accessibilityAdjustableAction { direction in
+                            switch direction {
+                            case .increment: player.volume = min(1, player.volume + 0.05)
+                            case .decrement: player.volume = max(0, player.volume - 0.05)
+                            @unknown default: break
+                            }
                         }
-                    }
+                }
                 Image(systemName: "speaker.wave.3.fill").accessibilityHidden(true)
             }
             .font(.subheadline)
@@ -1815,6 +1825,33 @@ private struct UncoveredByArtwork: Transition {
     }
 }
 
+/// The system slider stays in sync with hardware buttons and the active audio route.
+private struct SystemVolumeSlider: UIViewRepresentable {
+    func makeUIView(context: Context) -> MPVolumeView {
+        let view = MPVolumeView(frame: .zero)
+        view.showsRouteButton = false
+        view.setMinimumVolumeSliderImage(track(alpha: 0.8), for: .normal)
+        view.setMaximumVolumeSliderImage(track(alpha: 0.22), for: .normal)
+        view.setVolumeThumbImage(track(alpha: 1), for: .normal)
+        return view
+    }
+
+    func updateUIView(_ uiView: MPVolumeView, context: Context) {}
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: MPVolumeView, context: Context) -> CGSize? {
+        guard let width = proposal.width, width.isFinite else { return nil }
+        return CGSize(width: width, height: 32)
+    }
+
+    private func track(alpha: CGFloat) -> UIImage {
+        let bounds = CGRect(x: 0, y: 0, width: 5, height: 5)
+        return UIGraphicsImageRenderer(size: bounds.size).image { _ in
+            UIColor.white.withAlphaComponent(alpha).setFill()
+            UIBezierPath(ovalIn: bounds).fill()
+        }.resizableImage(withCapInsets: UIEdgeInsets(top: 0, left: 2, bottom: 0, right: 2))
+    }
+}
+
 // MARK: - Song Actions Row (isolated from progress re-renders)
 
 /// Extracted view so the Menu doesn't re-render on every progress tick.
@@ -1840,14 +1877,12 @@ struct SongActionsRow: View, Equatable {
     @Binding var showEqualizer: Bool
 
     @Environment(AudioPlayer.self) private var player
-    @State private var heartPop = false
+    @State private var starPop = false
     @State private var showSync = false
     @State private var syncByEar = false
 
     private var isStarred: Bool { player.currentSong?.isStarred ?? false }
 
-    /// The heart, with the two pieces of feedback the plain icon was missing.
-    ///
     /// Starring is a server round-trip that can take seconds. With no visible state the
     /// only signal was "nothing happened", so the natural reaction was to tap again and
     /// again. It now pulses and refuses further taps while the call is in flight, and
@@ -1855,15 +1890,15 @@ struct SongActionsRow: View, Equatable {
     private var favoriteButton: some View {
         ZStack {
             if player.isTogglingFavorite {
-                Image(systemName: "heart.fill")
+                Image(systemName: "star.fill")
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.75))
                     .symbolEffect(.pulse, options: .repeating)
             } else {
-                Image(systemName: isStarred ? "heart.fill" : "heart")
+                Image(systemName: isStarred ? "star.fill" : "star")
                     .font(.title3)
                     .foregroundStyle(isStarred ? Color.white : .white.opacity(0.8))
-                    .scaleEffect(heartPop ? 1.35 : 1)
+                    .scaleEffect(starPop ? 1.35 : 1)
             }
         }
         .frame(width: 44, height: 44)
@@ -1887,10 +1922,10 @@ struct SongActionsRow: View, Equatable {
                             : (isStarred ? "Remove from favourites" : "Add to favourites"))
         .onChange(of: player.favoriteCelebration) { _, _ in
             UINotificationFeedbackGenerator().notificationOccurred(.success)
-            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { heartPop = true }
+            withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { starPop = true }
             Task {
                 try? await Task.sleep(for: .milliseconds(220))
-                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { heartPop = false }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { starPop = false }
             }
         }
     }
@@ -1912,13 +1947,23 @@ struct SongActionsRow: View, Equatable {
                     Button { showCredits = true } label: {
                         Label("Song Info", systemImage: "info.circle")
                     }
-                    if let genre = song.genre, player.playbackSource != .genre(name: genre) {
-                        Button { openSource(.genre(name: genre)) } label: {
-                            Label(genre, systemImage: "guitars")
+                    if let albumId = song.albumId {
+                        Button {
+                            player.pendingAlbumId = albumId
+                            player.isShowingNowPlaying = false
+                        } label: {
+                            Label("Go to Album", systemImage: "square.stack")
                         }
                     }
-                    let source = player.playbackSource
-                    if source.isNavigable && source != .queue && source != .autoplay {
+                    if let artistId = song.artistId {
+                        Button {
+                            player.pendingArtistId = artistId
+                            player.isShowingNowPlaying = false
+                        } label: {
+                            Label("Go to Artist", systemImage: "person")
+                        }
+                    }
+                    if let source = additionalSource {
                         Button { openSource(source) } label: {
                             Label(source.displayName, systemImage: source.systemImage)
                         }
@@ -1951,6 +1996,16 @@ struct SongActionsRow: View, Equatable {
         }
         .fullScreenCover(isPresented: $showSync) {
             LyricsSyncView(song: song, lines: player.lyrics, listensOnOpen: syncByEar)
+        }
+    }
+
+    private var additionalSource: PlaybackSource? {
+        let source = player.playbackSource
+        switch source {
+        case .genre, .queue, .autoplay: return nil
+        case .album(let id, _) where id == song.albumId: return nil
+        case .artist(let id, _) where id == song.artistId: return nil
+        default: return source.isNavigable ? source : nil
         }
     }
 
@@ -1995,21 +2050,21 @@ struct SongActionsRow: View, Equatable {
     private var getButton: some View {
         let fetch = releaseFetch
         let isOn = fetch != nil && fetch?.stage != .failed
-        return Image(systemName: isOn ? "heart.fill" : "heart")
+        return Image(systemName: isOn ? "star.fill" : "star")
             .font(.title3)
             .foregroundStyle(isOn ? Color.white : .white.opacity(0.8))
             .symbolEffect(.pulse, options: .repeating, isActive: fetch?.isActive == true)
-            .scaleEffect(heartPop ? 1.35 : 1)
+            .scaleEffect(starPop ? 1.35 : 1)
             .frame(width: 36, height: 36)
             .contentShape(Rectangle())
             .onTapGesture {
                 guard !isOn else { return }
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
                 ReleaseFetcher.shared.get(preview: song)
-                withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { heartPop = true }
+                withAnimation(.spring(response: 0.28, dampingFraction: 0.45)) { starPop = true }
                 Task {
                     try? await Task.sleep(for: .milliseconds(220))
-                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { heartPop = false }
+                    withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { starPop = false }
                 }
             }
             .accessibilityLabel(isOn ? "Getting this song" : "Like, and get this song")
