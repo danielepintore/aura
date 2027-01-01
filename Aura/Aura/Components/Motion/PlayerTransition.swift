@@ -23,10 +23,14 @@ final class PlayerLinks {
 struct NowPlayingPresentation: ViewModifier {
     @Environment(AudioPlayer.self) private var player
     @State private var links = PlayerLinks()
+    @State private var backdrop = PlayerBackdrop()
     let onDismiss: () -> Void
 
     func body(content: Content) -> some View {
+        let artwork = PlayerBackdrop.Key(song: player.currentSong, server: ServerManager.shared.currentServer?.id)
+        let request = PlayerBackdrop.Request(artwork: artwork, retry: ArtworkRetry.shared.generation)
         content
+            .task(id: request) { await backdrop.prepare(request.artwork) }
             .fullScreenCover(isPresented: Binding(
                 get: { player.isShowingNowPlaying && player.currentSong != nil },
                 set: { player.isShowingNowPlaying = $0 }
@@ -38,6 +42,7 @@ struct NowPlayingPresentation: ViewModifier {
             }) {
                 NowPlayingContainer()
                     .environment(links)
+                    .environment(backdrop)
                     .duoPreview()
             }
             .onChange(of: player.isShowingNowPlaying && player.currentSong == nil, initial: true) { _, invalid in

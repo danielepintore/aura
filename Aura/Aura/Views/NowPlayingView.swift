@@ -35,10 +35,7 @@ struct NowPlayingView: View {
     /// Beside the player, the queue takes over a few seconds after a song turns out to have
     /// no words to show; the lyrics button brings the empty column back.
     @State private var wordlessQueue = false
-    @State private var backgroundImage: UIImage?
-    /// How the blurred cover behind everything is corrected: a vibrant tint for dark covers,
-    /// a deeper veil for light ones.
-    @State private var backdropTone = BackdropTone.plain
+    @Environment(PlayerBackdrop.self) private var backdrop
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var showClockMode = false
     @State private var clockOrientation: UIDeviceOrientation = .landscapeLeft
@@ -109,7 +106,7 @@ struct NowPlayingView: View {
             GeometryReader { geo in
                 if let song = player.currentSong {
                     ZStack {
-                        cachedBackground(for: song, in: geo)
+                        cachedBackground(in: geo)
                         if lyricsBeside {
                             // iPhone Duo open: the player keeps its column on the left and the
                             // lyrics stay up on the right, rather than taking turns.
@@ -1491,28 +1488,33 @@ struct NowPlayingView: View {
         .init(color: .white,               location: 1.00),
     ])
 
-    private func cachedBackground(for song: Song, in geo: GeometryProxy) -> some View {
-        Color.black
+    private func cachedBackground(in geo: GeometryProxy) -> some View {
+        let prepared = backdrop.prepared
+        return Color.black
             .overlay {
-                if let img = backgroundImage {
-                    Image(uiImage: img)
+                if let prepared {
+                    let tone = prepared.tone
+                    Image(uiImage: prepared.image)
                         .resizable()
                         .aspectRatio(contentMode: .fill)
+                        .frame(width: geo.size.width, height: geo.size.height)
                         .blur(radius: min(geo.size.width, geo.size.height) * 0.21)
                         .scaleEffect(1.5)
-                        // Darkening alone turns a pastel into a dusty grey; the cover's
-                        // colour is lifted by as much as it's deepened.
-                        .saturation(1.45 * backdropTone.saturation)
-                        .overlay(Color.black.opacity(backdropTone.veil))
+                        .saturation(1.45 * tone.saturation)
+                        .overlay(Color.black.opacity(tone.veil))
+                        // Screen-blend against this image only. The tint must
+                        // never blend with the outgoing cover or the tab shell.
+                        .overlay {
+                            if let vibrant = tone.vibrant {
+                                LinearGradient(colors: [vibrant.opacity(0.5), vibrant.opacity(0.15)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    .blendMode(.screen)
+                            }
+                        }
+                        .clipped()
                         .drawingGroup()
-                        .id(ObjectIdentifier(img))
+                        .id(prepared.key)
                         .transition(.opacity)
-                    // If cover is too dark, blend in the most vibrant color
-                    if let vibrant = backdropTone.vibrant {
-                        LinearGradient(colors: [vibrant.opacity(0.5), vibrant.opacity(0.15)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                            .blendMode(.screen)
-                    }
                 }
             }
             .overlay {
@@ -1520,66 +1522,9 @@ struct NowPlayingView: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .clipped()
-            .task(id: [song.coverArt, song.albumId]) {
-                await loadBackgroundImage(for: song)
-            }
-    }
-
-    private func loadBackgroundImage(for song: Song) async {
-        guard let coverArt = song.coverArt ?? song.albumId, ServerManager.shared.currentServer != nil else {
-            backgroundImage = nil
-            backdropTone = .plain
-            return
-        }
-        let key = "\(coverArt)_bg"
-        if let cached = ArtworkCache.shared.image(for: key) {
-            await applyBackground(cached)
-            return
-        }
-        // A cached cover is sufficient for the blur. Analyze once per artwork identity.
-        if let anySize = ArtworkCache.shared.cachedImageAnySize(forCoverArt: coverArt) {
-            await applyBackground(anySize)
-            return
-        }
-        let fallback = song.albumId.flatMap { ArtworkCache.shared.cachedImageAnySize(forCoverArt: $0) }
-        if backgroundImage == nil, let fallback { await applyBackground(fallback) }
-        guard !Task.isCancelled else { return }
-        // Reuse the ordinary thumbnail rather than downloading a second bitmap.
-        //
-        // This used to fetch its own copy at the same size, through URLSession.shared — so
-        // outside the artwork throttle — on every single song change. The image is blurred
-        // beyond recognition behind the artwork, so a dedicated download bought nothing and
-        // cost a round-trip each time. Going through ArtworkCache means it is usually
-        // already in memory (the row thumbnail and this share a bucket), and when it isn't,
-        // the fetch is throttled and cached like every other cover.
-        let thumbKey = "\(coverArt)_\(ArtworkCache.thumbSize)"
-        if let img = await ArtworkCache.shared.fetchImage(
-            coverArt: coverArt, requestSize: ArtworkCache.thumbSize, key: thumbKey) {
-            await applyBackground(img)
-        } else if let fallback, !Task.isCancelled {
-            await applyBackground(fallback)
-        } else if !Task.isCancelled {
-            backgroundImage = nil
-            backdropTone = .plain
-        }
-    }
-
-    private func applyBackground(_ image: UIImage) async {
-        let tone = await Self.backdropTone(of: image)
-        // A fast skip may have replaced this cover during the colour analysis.
-        guard !Task.isCancelled else { return }
-        let crossfade = backgroundImage != nil
-        withAnimation(crossfade ? (reduced ? AppMotion.content : AppMotion.background) : nil) {
-            backgroundImage = image
-            backdropTone = tone
-        }
-    }
-
-    /// Runs the pixel analysis off the main thread.
-    private static func backdropTone(of image: UIImage) async -> BackdropTone {
-        await Task.detached(priority: .userInitiated) {
-            analyseBackdrop(image)
-        }.value
+            // Opening with a prepared cover has no value change. Only late
+            // artwork and track replacements animate, confined to the backdrop.
+            .animation(reduced ? AppMotion.content : AppMotion.background, value: prepared?.key)
     }
 
     /// The veil and tint the blurred cover needs so white text and controls stay readable:
@@ -2002,6 +1947,65 @@ struct SongActionsRow: View, Equatable {
 }
 
 // MARK: - Backdrop tone
+
+/// Lives with the playback controls, so dismissing the cover doesn't discard
+/// the image or restart colour analysis on the next presentation.
+@MainActor @Observable
+final class PlayerBackdrop {
+    struct Request: Equatable {
+        let artwork: Key?
+        let retry: Int
+    }
+
+    struct Key: Hashable {
+        let server: UUID
+        let cover: String
+        let fallback: String?
+
+        init?(song: Song?, server: UUID?) {
+            guard let server, let song, let cover = song.coverArt ?? song.albumId else { return nil }
+            self.server = server
+            self.cover = cover
+            fallback = song.albumId == cover ? nil : song.albumId
+        }
+    }
+
+    struct Prepared {
+        let key: Key
+        let image: UIImage
+        let tone: BackdropTone
+    }
+
+    private(set) var prepared: Prepared?
+
+    func prepare(_ key: Key?) async {
+        guard !Task.isCancelled else { return }
+        guard let key else { prepared = nil; return }
+        guard prepared?.key != key else { return }
+        if prepared?.key.server != key.server { prepared = nil }
+
+        let cache = ArtworkCache.shared
+        let size = ArtworkCache.thumbSize
+        var image = cache.cachedImageAnySize(forCoverArt: key.cover)
+        if image == nil, let fallback = key.fallback {
+            image = cache.cachedImageAnySize(forCoverArt: fallback)
+        }
+        if image == nil {
+            image = await cache.fetchImage(coverArt: key.cover, requestSize: size, key: "\(key.cover)_\(size)")
+        }
+        guard !Task.isCancelled else { return }
+        if image == nil, let fallback = key.fallback {
+            image = await cache.fetchImage(coverArt: fallback, requestSize: size, key: "\(fallback)_\(size)")
+        }
+        guard !Task.isCancelled else { return }
+        guard let image else { prepared = nil; return }
+        let tone = await Task.detached(priority: .userInitiated) {
+            NowPlayingView.analyseBackdrop(image)
+        }.value
+        guard !Task.isCancelled else { return }
+        prepared = Prepared(key: key, image: image, tone: tone)
+    }
+}
 
 /// How Now Playing's blurred-cover backdrop is corrected for the cover it comes from.
 struct BackdropTone: Equatable {
