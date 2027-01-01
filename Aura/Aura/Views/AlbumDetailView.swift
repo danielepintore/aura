@@ -1,5 +1,31 @@
 import SwiftUI
 
+/// Attached to the list itself so the artwork colour stays behind every track.
+struct AlbumCanvas: View {
+    let coverArt: String?
+    var fallbackCoverArt: String? = nil
+    @State private var tint: UIColor?
+
+    var body: some View {
+        let cached = coverArt.flatMap(PageTint.cached)
+        let color = (cached ?? tint).map { Color(uiColor: $0) } ?? Color.themeSecondaryBg
+        Rectangle()
+            .fill(color.gradient)
+            .ignoresSafeArea()
+            .animation(.easeOut(duration: 0.35), value: color)
+            .task(id: [coverArt, fallbackCoverArt]) {
+                tint = nil
+                for key in [coverArt, fallbackCoverArt].compactMap({ $0 }) {
+                    guard !Task.isCancelled else { return }
+                    if let loaded = await PageTint.load(key), !Task.isCancelled {
+                        tint = loaded
+                        return
+                    }
+                }
+            }
+    }
+}
+
 struct AlbumDetailView: View {
     let albumId: String
 
@@ -22,13 +48,14 @@ struct AlbumDetailView: View {
     var body: some View {
         Group {
             if let album = album {
+                let fallback = album.song?.lazy.compactMap(\.coverArt).first { $0 != album.coverArt }
                 List {
                     // Header. On an iPhone Duo's wide screen the cover stands at the left and
                     // the name and buttons sit beside it, at its foot, as on a playlist page.
                     headerLayout {
                         // A song's own art when the album's has none (its art taken from a track without any).
                         CoverArtAsyncImage(coverArt: album.coverArt, size: wide ? 220 * Pad.scale : 260,
-                                           fallbackCoverArt: album.song?.lazy.compactMap(\.coverArt).first { $0 != album.coverArt })
+                                           fallbackCoverArt: fallback)
                             .overlay {
                                 AnimatedCoverOverlay(coverArt: album.coverArt)
                                     .clipShape(RoundedRectangle(cornerRadius: 12))
@@ -202,7 +229,7 @@ struct AlbumDetailView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(ArtworkCanvas(coverArt: album.coverArt))
+                .background(AlbumCanvas(coverArt: album.coverArt, fallbackCoverArt: fallback))
                 .scrollIndicators(.hidden)
             } else if isLoading {
                 List {
@@ -218,7 +245,7 @@ struct AlbumDetailView: View {
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .background(Color.themeBg)
+                .background(AlbumCanvas(coverArt: nil))
                 .scrollIndicators(.hidden)
             } else {
                 loadFailedView
@@ -260,7 +287,7 @@ struct AlbumDetailView: View {
             .buttonStyle(.borderedProminent)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color.themeBg)
+        .background(AlbumCanvas(coverArt: nil))
     }
 
     private func loadAlbum() async {

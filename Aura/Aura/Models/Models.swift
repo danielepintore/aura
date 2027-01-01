@@ -583,8 +583,6 @@ extension Color {
         AppSettings.shared.activeTheme.usePureBlack ? .black : pageCanvas
     }
 
-    /// The non-page canvas used behind artwork and cards.
-    /// #1C1C1E was tried as the card and read too light.
     #if canImport(UIKit)
     private static let pageCanvas = Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .white })
     private static let darkCanvas = UIColor(red: 0x12 / 255, green: 0x12 / 255, blue: 0x12 / 255, alpha: 1)
@@ -626,20 +624,6 @@ extension Color {
         return Color(UIColor { $0.userInterfaceStyle == .dark ? darkCard : .auraSecondarySystemGroupedBackground })
         #else
         return .platformGroupedBackground
-        #endif
-    }()
-    /// Page background for GROUPED list screens ONLY (Settings). Grey in light, so the
-    /// white `themeGroupedBg` rows read as distinct cards — the iOS Settings convention.
-    /// Black in dark, matching `themeBg` and the rest of the app.
-    static var themeGroupedPageBg: Color {
-        AppSettings.shared.activeTheme.usePureBlack ? .black : groupedCanvas
-    }
-
-    private static let groupedCanvas: Color = {
-        #if canImport(UIKit)
-        return Color(UIColor { $0.userInterfaceStyle == .dark ? .black : .auraSystemGroupedBackground })
-        #else
-        return .platformGroupedPageBackground
         #endif
     }()
 

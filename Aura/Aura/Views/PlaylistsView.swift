@@ -22,7 +22,6 @@ struct PlaylistsView: View {
     @State private var navPath = NavigationPath()
     @State private var editingPlaylist: Playlist?
     @State private var isFindingDuplicates = false
-    @State private var scrollY: CGFloat = 0
     @State private var filter: PlaylistFilter = .all
     @State private var downloadedIds: Set<String> = []
     /// The folder being browsed, as a name prefix ending in "/" ("" is the top).
@@ -307,7 +306,6 @@ struct PlaylistsView: View {
                           abs(value.translation.width) > abs(value.translation.height) * 2 else { return }
                     leaveFolder()
                 })
-                // No page colour here: `tabRootGlass` paints it, with the glow at its top.
                 .overlay(alignment: .trailing) {
                     if !indexTitles.isEmpty {
                         AlphabetIndexBar(titles: indexTitles, tint: accentColor) { letter in
@@ -359,7 +357,7 @@ struct PlaylistsView: View {
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
-            .tabRootGlass(scrollY: $scrollY)
+            .tabRootGlass()
             .refreshable { await refreshTabContent { await loadPlaylists() } }
             .navigationDestination(for: Playlist.self) { detail(for: $0.id) }
             .navigationDestination(for: DeepLinkFavorites.self) { _ in

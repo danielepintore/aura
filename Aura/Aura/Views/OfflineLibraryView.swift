@@ -79,7 +79,6 @@ struct OfflineLibraryView: View {
     @State private var appSettings = AppSettings.shared
     @State private var library = OfflineLibrary.shared
     @State private var navPath: [OfflineRoute] = []
-    @State private var scrollY: CGFloat = 0
 
     /// The enabled categories that open something offline, each once.
     private var categories: [LibraryCategory] {
@@ -126,7 +125,7 @@ struct OfflineLibraryView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
-            .tabRootGlass(scrollY: $scrollY)
+            .tabRootGlass()
             .offlineDestinations()
         }
         .onAppear {
@@ -571,13 +570,10 @@ private struct OfflineSongRows: View {
 }
 
 private extension View {
-    /// An offline page: a plain list on its cover's colour, its bar bare like the online
-    /// pages' — the name is under the cover already.
-    func offlinePage(title: String, coverArt: String?) -> some View {
+    func offlinePage() -> some View {
         listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollIndicators(.hidden)
-            .background(ArtworkCanvas(coverArt: coverArt))
             .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -599,7 +595,8 @@ struct OfflineAlbumDetailView: View {
             ListSummaryRow(text: ListSummaryRow.text(year: album.songs.first?.year, songs: album.songs))
             ListEndSpacer().clearRow()
         }
-        .offlinePage(title: album.name, coverArt: album.coverArt)
+        .offlinePage()
+        .background(AlbumCanvas(coverArt: album.coverArt))
         .modifier(QueueAllMenu(songs: album.songs, name: album.name))
     }
 }
@@ -627,7 +624,8 @@ struct OfflinePlaylistDetailView: View {
             ListSummaryRow(text: ListSummaryRow.text(songs: availableSongs))
             ListEndSpacer().clearRow()
         }
-        .offlinePage(title: snapshot.name, coverArt: snapshot.coverArt)
+        .offlinePage()
+        .background(Color.themeBg.ignoresSafeArea())
         .modifier(QueueAllMenu(songs: availableSongs, name: snapshot.name))
     }
 }

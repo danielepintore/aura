@@ -127,7 +127,6 @@ struct HomeView: View {
                         }
                     }
                 }
-            // The page with its glow at the top.
             .tabRootCanvas()
             .toolbar(.hidden, for: .navigationBar)
             .sheet(item: $addingToPlaylist) { AddToPlaylistView(song: $0) }

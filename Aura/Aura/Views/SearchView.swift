@@ -42,16 +42,7 @@ struct SearchView: View {
                     }
                     .padding(.horizontal, Pad.side)
                     .padding(.top, TabChrome.contentTop + titleRoom)
-                    // Once the title has gone, the rows fade into the page as they rise to the
-                    // glass field, rather than showing sharp all round it.
-                    .background {
-                        LinearGradient(stops: [.init(color: .themeBg, location: 0),
-                                               .init(color: .themeBg, location: 0.45),
-                                               .init(color: .themeBg.opacity(0), location: 1)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .opacity(1 - titleOpacity)
-                            .allowsHitTesting(false)
-                    }
+                    .background(Color.themeBg)
                     .offset(y: headerOffset)
                     .ignoresSafeArea(.container, edges: .top)
                 }
@@ -156,8 +147,6 @@ struct SearchResultsContainer: View {
         .scrollDismissesKeyboard(.immediately)
         .onChange(of: trimmedQuery) { proxy.scrollTo(Self.top, anchor: .top) }
         }
-        // No page colour of its own: the host paints it, with the tab-root glow at its top
-        // (`tabRootCanvas`), which an opaque background here would hide.
         .task { SearchIndex.shared.prefetchIfNeeded() }
         .task(id: query) { await runSearch() }
         .task(id: query) { await runDeezerSearch() }
